@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.2
+
+- **A suspended account is reported once**: a subscription whose account
+  is suspended, deactivated or gone no longer fails every hour with a
+  notification each time. XDL notifies the first time, then checks quietly
+  — at most daily, and weekly once it has been gone for a week — and
+  downloads again as soon as the account is back. The Subscriptions page
+  and `xdl sub list` show since when it has been unavailable.
+- 订阅的账号被封、停用或不存在时，不再每小时报错并弹通知：只在第一次提醒，之后安静地检查（最多每天一次，消失超过一周后每周一次），账号恢复后自动继续下载。订阅页和 `xdl sub list` 会显示从哪天开始不可用。
+
 ## 2.3.1
 
 - **A menu bar icon in XDL's colors**: the logo's X, a falling bar and a
