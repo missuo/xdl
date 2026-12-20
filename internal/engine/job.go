@@ -70,6 +70,10 @@ type Request struct {
 	// Only downloads these media URLs of the library's copy, as a profile
 	// page's "download this"; it implies ModeLibrary.
 	Only []string `json:"only,omitempty"`
+	// QuietIfUnavailable marks the job Quiet if it finds the account
+	// suspended, deactivated or gone: the scheduler sets it when the last
+	// check found the same, so that is reported once, not at every check.
+	QuietIfUnavailable bool `json:"-"`
 }
 
 var handlePattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,15}$`)
@@ -168,6 +172,12 @@ type Job struct {
 	OutputDir string   `json:"output_dir,omitempty"`
 	Message   string   `json:"message,omitempty"`
 	Error     string   `json:"error,omitempty"`
+	// Unavailable says the job failed because the account is suspended,
+	// deactivated or gone.
+	Unavailable bool `json:"unavailable,omitempty"`
+	// Quiet says the outcome was already reported and needs no
+	// notification.
+	Quiet bool `json:"quiet,omitempty"`
 
 	CreatedAt  time.Time  `json:"created_at"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`

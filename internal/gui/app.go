@@ -378,7 +378,7 @@ func (a *App) loadItems(id string) {
 }
 
 func (a *App) notifyFinished(j engine.Job) {
-	if !a.cfg.Notify {
+	if !a.cfg.Notify || j.Quiet {
 		return
 	}
 	// Jobs started from the window need no banner while it is in front.
@@ -393,6 +393,10 @@ func (a *App) notifyFinished(j engine.Job) {
 		}
 		a.notify(j.ID, title, j.Message)
 	case engine.StateFailed:
+		if j.Unavailable && j.Source == "schedule" {
+			a.notify(j.ID, j.Label()+" is unavailable", j.Error+". XDL keeps checking now and then, and won't report it again until it's back.")
+			return
+		}
 		a.notify(j.ID, j.Label()+" failed", j.Error)
 	}
 }

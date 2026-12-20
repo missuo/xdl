@@ -187,6 +187,9 @@ func prepareSchema(conn *sql.DB) error {
 			return err
 		}
 	}
+	if err := addColumns(conn, "subscriptions", subscriptionAddedColumns); err != nil {
+		return err
+	}
 	var version int
 	if err := conn.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
@@ -194,8 +197,28 @@ func prepareSchema(conn *sql.DB) error {
 	if version >= schemaVersion {
 		return nil
 	}
+	if err := addColumns(conn, "accounts", accountColumns); err != nil {
+		return err
+	}
+	_, _ = conn.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_username_media_type ON accounts(username, media_type)")
+	if err := fillCounts(conn); err != nil {
+		return err
+	}
+	_, err := conn.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
+	return err
+}
+
+// subscriptionAddedColumns are the columns of the subscriptions table that
+// older versions lack. Unlike the library's they are checked at every
+// start, as the table has no version of its own.
+var subscriptionAddedColumns = []struct{ name, decl string }{
+	{"unavailable_since", "DATETIME"},
+}
+
+// addColumns adds to table the columns it lacks.
+func addColumns(conn *sql.DB, table string, cols []struct{ name, decl string }) error {
 	have := map[string]bool{}
-	rows, err := conn.Query("PRAGMA table_info(accounts)")
+	rows, err := conn.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return err
 	}
@@ -211,19 +234,14 @@ func prepareSchema(conn *sql.DB) error {
 		}
 	}
 	rows.Close()
-	for _, col := range accountColumns {
+	for _, col := range cols {
 		if !have[col.name] {
-			if _, err := conn.Exec("ALTER TABLE accounts ADD COLUMN " + col.name + " " + col.decl); err != nil {
-				return fmt.Errorf("adding %s to the library: %w", col.name, err)
+			if _, err := conn.Exec("ALTER TABLE " + table + " ADD COLUMN " + col.name + " " + col.decl); err != nil {
+				return fmt.Errorf("adding %s to %s: %w", col.name, table, err)
 			}
 		}
 	}
-	_, _ = conn.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_username_media_type ON accounts(username, media_type)")
-	if err := fillCounts(conn); err != nil {
-		return err
-	}
-	_, err = conn.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
-	return err
+	return nil
 }
 
 // fillCounts sets the follower and post counts of rows saved before the

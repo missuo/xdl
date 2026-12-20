@@ -144,6 +144,11 @@ func (a *App) subscriptionsPage(c *ui.Context) {
 				text, col = "Checking…", t.Accent
 			case string(engine.StateFailed):
 				col = t.Danger
+			case backend.StatusUnavailable:
+				col = t.Warning
+				if s.UnavailableSince != nil {
+					text += " · since " + s.UnavailableSince.Local().Format("Jan 2")
+				}
 			case "":
 				text = "—"
 			}

@@ -105,7 +105,31 @@ var (
 	ErrXAuth        = errors.New("X rejected the auth token — it is invalid, expired or was logged out; set a new one")
 	ErrXRateLimited = errors.New("X rate limit reached")
 	ErrXNotFound    = errors.New("account not found")
+	// ErrXUnavailable is under every error that says the account itself is
+	// gone for now: suspended, deactivated, withheld or not found. Asking
+	// again soon will not help, though the account may come back.
+	ErrXUnavailable = errors.New("account unavailable")
 )
+
+// XUnavailableError says an account is suspended, deactivated or not found.
+type XUnavailableError struct {
+	Handle string
+	Reason string // "suspended", "unavailable" or "not found"
+}
+
+func (e *XUnavailableError) Error() string {
+	if e.Reason == "not found" {
+		return "@" + e.Handle + ": " + ErrXNotFound.Error()
+	}
+	return "@" + e.Handle + " is " + e.Reason
+}
+
+// Is makes a missing account match ErrXNotFound as well.
+func (e *XUnavailableError) Is(target error) bool {
+	return target == ErrXNotFound && e.Reason == "not found"
+}
+
+func (e *XUnavailableError) Unwrap() error { return ErrXUnavailable }
 
 // XRateLimitError says when X lifts a rate limit.
 type XRateLimitError struct{ Reset time.Time }

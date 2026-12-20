@@ -78,8 +78,12 @@ func cmdSub(args []string) error {
 				next = "paused"
 			}
 			label := engine.Job{Username: s.Username, TimelineType: s.TimelineType}.Label()
+			result := cmpOr(s.LastMessage, s.LastStatus)
+			if s.LastStatus == backend.StatusUnavailable && s.UnavailableSince != nil {
+				result += " (since " + s.UnavailableSince.Local().Format(time.DateOnly) + ")"
+			}
 			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n", s.ID, label, schedule.Describe(s.IntervalMins), last,
-				truncate(cmpOr(s.LastMessage, s.LastStatus), 44), next)
+				truncate(result, 60), next)
 		}
 		if c == nil {
 			fmt.Fprintln(tw, "\n(XDL is not running: subscriptions are checked while the app or `xdl serve` runs)")

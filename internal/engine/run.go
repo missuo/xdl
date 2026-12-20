@@ -68,6 +68,8 @@ func (e *Engine) run(j *job) {
 		default:
 			s.State = StateFailed
 			s.Error = err.Error()
+			s.Unavailable = errors.Is(err, backend.ErrXUnavailable)
+			s.Quiet = s.Unavailable && j.req.QuietIfUnavailable
 		}
 	})
 	snap, _ := e.Get(j.ID)

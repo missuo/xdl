@@ -58,19 +58,27 @@ func (s *Scheduler) Run(ctx context.Context) {
 				return
 			}
 			if ev.Type == engine.EventJob && ev.Job != nil && ev.Job.Source == "schedule" && ev.Job.State.Finished() {
-				msg := ev.Job.Message
-				var retry time.Time
-				if ev.Job.State == engine.StateFailed {
-					// A network hiccup or a missing tool: try again soon.
-					msg, retry = ev.Job.Error, time.Now().Add(RetryAfter)
-				}
-				if err := backend.FinishSubscriptionRun(ev.Job.ID, string(ev.Job.State), msg, retry); err != nil {
+				if err := backend.FinishSubscriptionRun(ev.Job.ID, outcome(*ev.Job)); err != nil {
 					log.Printf("schedule: %v", err)
 				}
 				s.eng.NotifySubscriptionsChanged()
 			}
 		}
 	}
+}
+
+// outcome is how a check's job ended, for the subscription.
+func outcome(j engine.Job) backend.RunOutcome {
+	switch {
+	case j.State == engine.StateFailed && j.Unavailable:
+		// A suspended or deleted account: retrying within the hour would
+		// only fail again. The store puts the next check off instead.
+		return backend.RunOutcome{Status: backend.StatusUnavailable, Message: j.Error}
+	case j.State == engine.StateFailed:
+		// A network hiccup or a missing tool: try again soon.
+		return backend.RunOutcome{Status: string(j.State), Message: j.Error, Retry: time.Now().Add(RetryAfter)}
+	}
+	return backend.RunOutcome{Status: string(j.State), Message: j.Message}
 }
 
 func (s *Scheduler) runDue() {
@@ -92,6 +100,8 @@ func (s *Scheduler) start(sub backend.Subscription) (engine.Job, error) {
 		TimelineType: sub.TimelineType,
 		Mode:         engine.ModeDownload,
 		Source:       "schedule",
+		// Found unavailable before: say so again only when it changes.
+		QuietIfUnavailable: sub.UnavailableSince != nil,
 	})
 	if err != nil && !errors.Is(err, engine.ErrDuplicate) {
 		return j, err

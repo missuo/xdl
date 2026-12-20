@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 	last_job       TEXT NOT NULL DEFAULT '',
 	last_status    TEXT NOT NULL DEFAULT '',
 	last_message   TEXT NOT NULL DEFAULT '',
+	unavailable_since DATETIME,
 	UNIQUE(username, timeline_type)
 )`
 
@@ -38,19 +39,26 @@ type Subscription struct {
 	LastJob      string     `json:"last_job,omitempty"`
 	LastStatus   string     `json:"last_status,omitempty"`
 	LastMessage  string     `json:"last_message,omitempty"`
+	// UnavailableSince is when checks began to find the account suspended,
+	// deactivated or gone; nil while it is there.
+	UnavailableSince *time.Time `json:"unavailable_since,omitempty"`
 }
+
+// StatusUnavailable is the last status of a check that found the account
+// suspended, deactivated or gone.
+const StatusUnavailable = "unavailable"
 
 // ErrNoSubscription is returned for an unknown subscription.
 var ErrNoSubscription = errors.New("no such subscription")
 
-const subscriptionColumns = `id, username, timeline_type, interval_mins, enabled, created_at, last_run, next_run, last_job, last_status, last_message`
+const subscriptionColumns = `id, username, timeline_type, interval_mins, enabled, created_at, last_run, next_run, last_job, last_status, last_message, unavailable_since`
 
 func scanSubscription(row interface{ Scan(...any) error }) (Subscription, error) {
 	var s Subscription
 	var enabled int
-	var lastRun sql.NullTime
+	var lastRun, unavailable sql.NullTime
 	err := row.Scan(&s.ID, &s.Username, &s.TimelineType, &s.IntervalMins, &enabled,
-		&s.CreatedAt, &lastRun, &s.NextRun, &s.LastJob, &s.LastStatus, &s.LastMessage)
+		&s.CreatedAt, &lastRun, &s.NextRun, &s.LastJob, &s.LastStatus, &s.LastMessage, &unavailable)
 	if err != nil {
 		return s, err
 	}
@@ -58,6 +66,10 @@ func scanSubscription(row interface{ Scan(...any) error }) (Subscription, error)
 	if lastRun.Valid {
 		t := lastRun.Time
 		s.LastRun = &t
+	}
+	if unavailable.Valid {
+		t := unavailable.Time
+		s.UnavailableSince = &t
 	}
 	return s, nil
 }
@@ -148,35 +160,77 @@ func MarkSubscriptionRun(id int64, jobID string, at time.Time) error {
 	return err
 }
 
-// FinishSubscriptionRun records how the check of job jobID ended. A
-// non-zero retry brings the next check forward to then, when it is sooner.
-func FinishSubscriptionRun(jobID, status, message string, retry time.Time) error {
+// RunOutcome is how a subscription's check ended.
+type RunOutcome struct {
+	Status  string // the job's state, or StatusUnavailable
+	Message string
+	// Retry, when non-zero, brings the next check forward to then, when
+	// it is sooner.
+	Retry time.Time
+}
+
+// FinishSubscriptionRun records how the check of job jobID ended. A check
+// that finds the account unavailable marks when that began, if it is new,
+// and puts the next check off (see unavailableInterval); one that succeeds
+// clears the mark.
+func FinishSubscriptionRun(jobID string, out RunOutcome) error {
 	if err := ensureDB(); err != nil || jobID == "" {
 		return err
 	}
-	_, err := db.Exec(`UPDATE subscriptions SET last_status = ?, last_message = ? WHERE last_job = ?`, status, message, jobID)
-	if err != nil || retry.IsZero() {
-		return err
-	}
-	rows, err := db.Query(`SELECT id, next_run FROM subscriptions WHERE last_job = ?`, jobID)
+	rows, err := db.Query(`SELECT `+subscriptionColumns+` FROM subscriptions WHERE last_job = ?`, jobID)
 	if err != nil {
 		return err
 	}
-	var sooner []int64
+	var subs []Subscription
 	for rows.Next() {
-		var id int64
-		var next time.Time
-		if rows.Scan(&id, &next) == nil && next.After(retry) {
-			sooner = append(sooner, id)
+		if s, err := scanSubscription(rows); err == nil {
+			subs = append(subs, s)
 		}
 	}
 	rows.Close()
-	for _, id := range sooner {
-		if _, err := db.Exec(`UPDATE subscriptions SET next_run = ? WHERE id = ?`, retry, id); err != nil {
+	now := time.Now()
+	for _, s := range subs {
+		next, since := s.NextRun, s.UnavailableSince
+		switch out.Status {
+		case StatusUnavailable:
+			if since == nil {
+				since = &now
+			}
+			from := now
+			if s.LastRun != nil {
+				from = *s.LastRun
+			}
+			if later := from.Add(unavailableInterval(now.Sub(*since), s.IntervalMins)); later.After(next) {
+				next = later
+			}
+		case "done":
+			since = nil
+		}
+		if !out.Retry.IsZero() && next.After(out.Retry) {
+			next = out.Retry
+		}
+		var sinceArg any
+		if since != nil {
+			sinceArg = *since
+		}
+		if _, err := db.Exec(`UPDATE subscriptions SET last_status = ?, last_message = ?, next_run = ?, unavailable_since = ?
+			WHERE id = ?`, out.Status, out.Message, next, sinceArg, s.ID); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// unavailableInterval is how long to wait between checks of an account
+// that has been unavailable for gone: at least a day, and at least a week
+// once it has been gone for a week, since it may never come back.
+func unavailableInterval(gone time.Duration, intervalMins int) time.Duration {
+	every := time.Duration(intervalMins) * time.Minute
+	floor := 24 * time.Hour
+	if gone >= 7*24*time.Hour {
+		floor = 7 * 24 * time.Hour
+	}
+	return max(every, floor)
 }
 
 // DeleteSubscription unsubscribes.

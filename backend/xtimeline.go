@@ -458,13 +458,13 @@ func (s *xSession) lookupUser(ctx context.Context, handle string) (*gqlUser, err
 	case u == nil && len(resp.Errors) > 0:
 		return nil, classifyGraphQLErrors(resp.Errors)
 	case u == nil || u.RestID == "" && u.Typename != "UserUnavailable":
-		return nil, fmt.Errorf("@%s: %w", handle, ErrXNotFound)
+		return nil, &XUnavailableError{Handle: handle, Reason: "not found"}
 	case u.Typename == "UserUnavailable":
 		reason := strings.ToLower(u.Reason + " " + u.Message)
 		if strings.Contains(reason, "suspend") {
-			return nil, fmt.Errorf("@%s is suspended", handle)
+			return nil, &XUnavailableError{Handle: handle, Reason: "suspended"}
 		}
-		return nil, fmt.Errorf("@%s is unavailable", handle)
+		return nil, &XUnavailableError{Handle: handle, Reason: "unavailable"}
 	}
 	s.mu.Lock()
 	s.users[key] = xCachedUser{user: u, at: time.Now()}
