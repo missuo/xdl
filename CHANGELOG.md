@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.3
+
+- **Renamed accounts are followed**: XDL now keeps an account's numeric ID,
+  which stays when its handle changes. When a subscription's handle leads
+  nowhere, or a fetch finds an account the library has under another
+  handle, XDL moves everything to the new one: the saved timelines (merged,
+  so deleted posts stay), the subscriptions, the download history and the
+  files XDL downloaded. No file is overwritten.
+- 账号改名后自动跟随：XDL 会记录账号的数字 ID，旧用户名失效或发现同一账号换了用户名时，自动把媒体库（合并，已删除的推文也保留）、订阅、下载历史和已下载的文件迁到新用户名下，不会覆盖任何文件。
+
 ## 2.3.2
 
 - **A suspended account is reported once**: a subscription whose account
