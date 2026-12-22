@@ -69,8 +69,8 @@ func TestLiveTimeline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	acc := toRichAccount(u)
-	t.Logf("@%s: %s, %d followers, %d media", acc.Username, acc.Name, acc.Followers, acc.MediaCount)
+	acc := u.profile()
+	t.Logf("@%s: %s, %d followers, %d media", acc.Handle, acc.Name, acc.Followers, acc.MediaCount)
 	if token == "" {
 		return
 	}
@@ -143,4 +143,22 @@ func TestLiveTransactionIDChecked(t *testing.T) {
 		resp.Body.Close()
 		t.Logf("%-8s → %s", c.name, resp.Status)
 	}
+}
+
+// An account is found by its ID, whatever its handle is.
+func TestLiveUserByID(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s, err := getXSession(os.Getenv("XDL_AUTH_TOKEN"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.lookupUserByID(ctx, "11348282")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.screenName() != "NASA" {
+		t.Errorf("11348282 is @%s", u.screenName())
+	}
+	t.Logf("UserByRestId: %s", s.queryIDs["UserByRestId"])
 }

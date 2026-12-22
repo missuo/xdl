@@ -122,6 +122,8 @@ Twitter-X-Media-Batch-Downloader any more.
 - **Subscriptions** — XDL checks accounts on a schedule (hourly to weekly)
   and downloads what they post; a check missed while XDL was off runs when
   it starts, a failed one again an hour later
+- **Follows renamed accounts** — an account that changes its handle keeps
+  its subscription, library, history and files, moved to the new handle
 - **One queue** for everything: the app, the browser extension, the CLI,
   agents and subscriptions all submit jobs to the same queue
 - **Menu bar icon** — a ring spins while fetching, fills with the

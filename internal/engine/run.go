@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/missuo/xdl/backend"
@@ -136,7 +137,7 @@ func (e *Engine) pipeline(j *job) error {
 
 	if r.Mode == ModeFetch {
 		e.update(j, func(s *Job) {
-			s.Message = fmt.Sprintf("Saved %d items to the library (%d new)", s.Fetched, s.New)
+			s.Message = renamedNote(s) + fmt.Sprintf("Saved %d items to the library (%d new)", s.Fetched, s.New)
 			if s.Incomplete {
 				s.Message += " — incomplete"
 			}
@@ -154,6 +155,9 @@ func (e *Engine) fetch(j *job, cfg settings.Settings) (*savedTimeline, error) {
 	}
 	if token == "" {
 		return nil, ErrNoAuthToken
+	}
+	if err := e.followRename(j, token, cfg); err != nil {
+		return nil, err
 	}
 	r := j.req
 
@@ -295,6 +299,56 @@ func (e *Engine) fetch(j *job, cfg settings.Settings) (*savedTimeline, error) {
 		e.update(j, func(s *Job) { s.Message = "Fetch stopped early: " + fetchErr.Error() })
 	}
 	return result, nil
+}
+
+// followRename finds the account's current handle, and moves what XDL holds
+// under its former ones to it. The lookup is the one the first page needs
+// anyway, which finds it cached.
+func (e *Engine) followRename(j *job, token string, cfg settings.Settings) error {
+	r := j.req
+	if r.TimelineType == "bookmarks" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(j.ctx, time.Duration(cfg.FetchTimeout)*time.Second)
+	defer cancel()
+	// A subscription is to the account, not to whoever has its handle; a
+	// handle someone typed is meant as it is.
+	userID, handle, err := backend.ResolveHandle(ctx, token, cfg.Proxy, r.Username,
+		backend.KnownUserID(r.Username), r.Source == "schedule")
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(handle, r.Username) {
+		e.mu.Lock()
+		j.req.Username = handle
+		e.mu.Unlock()
+		e.update(j, func(s *Job) { s.Username = handle })
+	}
+	former, err := backend.FormerHandles(userID, handle)
+	if err != nil {
+		log.Printf("job %s: looking for former handles: %v", j.ID, err)
+		return nil
+	}
+	for _, old := range former {
+		files, err := backend.RenameAccount(old, handle)
+		if err != nil {
+			log.Printf("job %s: moving @%s to @%s: %v", j.ID, old, handle, err)
+			continue
+		}
+		log.Printf("job %s: @%s is now @%s: moved its library, subscriptions and %d files", j.ID, old, handle, files)
+		e.update(j, func(s *Job) { s.RenamedFrom = old })
+		e.NotifyLibraryChanged()
+		e.NotifySubscriptionsChanged()
+	}
+	return nil
+}
+
+// renamedNote starts the message of a job that found its account renamed.
+func renamedNote(s *Job) string {
+	if s.RenamedFrom == "" {
+		return ""
+	}
+	return fmt.Sprintf("@%s is now @%s — ", s.RenamedFrom, s.Username)
 }
 
 // extractPage fetches one page, giving up after timeout.
@@ -477,7 +531,7 @@ func (e *Engine) download(j *job, cfg settings.Settings, t *savedTimeline, outpu
 		if s.Incomplete {
 			msg += " (timeline incomplete)"
 		}
-		s.Message = msg
+		s.Message = renamedNote(s) + msg
 	})
 	return err
 }

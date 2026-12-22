@@ -150,7 +150,7 @@ func moveFile(from, to string) error {
 
 // schemaVersion counts the changes to the accounts table; libraries of
 // older versions get the columns they lack.
-const schemaVersion = 7
+const schemaVersion = 8
 
 const accountsSchema = `
 CREATE TABLE IF NOT EXISTS accounts (
@@ -168,6 +168,7 @@ CREATE TABLE IF NOT EXISTS accounts (
 	completed       INTEGER DEFAULT 1,
 	followers_count INTEGER DEFAULT 0,
 	statuses_count  INTEGER DEFAULT 0,
+	user_id         TEXT DEFAULT '',
 	UNIQUE(username, media_type)
 )`
 
@@ -179,6 +180,7 @@ var accountColumns = []struct{ name, decl string }{
 	{"completed", "INTEGER DEFAULT 1"},
 	{"followers_count", "INTEGER DEFAULT 0"},
 	{"statuses_count", "INTEGER DEFAULT 0"},
+	{"user_id", "TEXT DEFAULT ''"},
 }
 
 func prepareSchema(conn *sql.DB) error {
@@ -202,6 +204,9 @@ func prepareSchema(conn *sql.DB) error {
 	}
 	_, _ = conn.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_username_media_type ON accounts(username, media_type)")
 	if err := fillCounts(conn); err != nil {
+		return err
+	}
+	if err := fillUserIDs(conn); err != nil {
 		return err
 	}
 	_, err := conn.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
@@ -274,6 +279,33 @@ func fillCounts(conn *sql.DB) error {
 	return nil
 }
 
+// fillUserIDs sets the account IDs of rows saved before the library had a
+// column for them.
+func fillUserIDs(conn *sql.DB) error {
+	rows, err := conn.Query(`SELECT id, response_json FROM accounts
+		WHERE COALESCE(response_json, '') != '' AND COALESCE(user_id, '') = ''`)
+	if err != nil {
+		return err
+	}
+	ids := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var raw string
+		if rows.Scan(&id, &raw) == nil {
+			if userID := userIDOf(raw); userID != "" {
+				ids[id] = userID
+			}
+		}
+	}
+	rows.Close()
+	for id, userID := range ids {
+		if _, err := conn.Exec(`UPDATE accounts SET user_id = ? WHERE id = ?`, userID, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // countsOf reads an account's follower and post counts from its saved
 // timeline, in the current format or the oldest one.
 func countsOf(raw string) (followers, posts int) {
@@ -338,15 +370,16 @@ func SaveAccountWithStatus(username, name, profileImage string, totalMedia int, 
 	followers, posts := countsOf(responseJSON)
 	_, err := db.Exec(`
 		INSERT INTO accounts (username, name, profile_image, total_media, last_fetched, response_json,
-			media_type, cursor, completed, followers_count, statuses_count)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			media_type, cursor, completed, followers_count, statuses_count, user_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(username, media_type) DO UPDATE SET
 			name = excluded.name, profile_image = excluded.profile_image, total_media = excluded.total_media,
 			last_fetched = excluded.last_fetched, response_json = excluded.response_json, cursor = excluded.cursor,
 			completed = excluded.completed, followers_count = excluded.followers_count,
-			statuses_count = excluded.statuses_count`,
+			statuses_count = excluded.statuses_count,
+			user_id = COALESCE(NULLIF(excluded.user_id, ''), user_id)`,
 		username, name, profileImage, totalMedia, time.Now(), responseJSON,
-		timelineKind(mediaType), cursor, completed, followers, posts)
+		timelineKind(mediaType), cursor, completed, followers, posts, userIDOf(responseJSON))
 	return err
 }
 

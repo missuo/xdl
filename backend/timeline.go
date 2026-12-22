@@ -70,9 +70,10 @@ type ImageVariant struct {
 
 // AccountInfo is the account a timeline belongs to.
 type AccountInfo struct {
-	Name           string         `json:"name"` // the handle
-	Nick           string         `json:"nick"` // the display name
-	Date           string         `json:"date"` // when it joined
+	UserID         string         `json:"user_id,omitempty"` // stays when the handle changes
+	Name           string         `json:"name"`              // the handle
+	Nick           string         `json:"nick"`              // the display name
+	Date           string         `json:"date"`              // when it joined
 	FollowersCount int            `json:"followers_count"`
 	FriendsCount   int            `json:"friends_count"`
 	ProfileImage   string         `json:"profile_image"`
@@ -229,6 +230,7 @@ type timelinePage struct {
 
 func (p profile) info(fallback string) AccountInfo {
 	return AccountInfo{
+		UserID:         p.ID,
 		Name:           firstNonEmpty(p.Handle, fallback),
 		Nick:           firstNonEmpty(p.Name, fallback),
 		Date:           p.CreatedAt,

@@ -170,8 +170,11 @@ type Job struct {
 
 	Account   *Account `json:"account,omitempty"`
 	OutputDir string   `json:"output_dir,omitempty"`
-	Message   string   `json:"message,omitempty"`
-	Error     string   `json:"error,omitempty"`
+	// RenamedFrom is the account's old handle, when the job found that it
+	// has a new one and moved what XDL holds to it.
+	RenamedFrom string `json:"renamed_from,omitempty"`
+	Message     string `json:"message,omitempty"`
+	Error       string `json:"error,omitempty"`
 	// Unavailable says the job failed because the account is suspended,
 	// deactivated or gone.
 	Unavailable bool `json:"unavailable,omitempty"`

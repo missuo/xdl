@@ -39,6 +39,7 @@ const (
 // client's main.js when one stops working.
 var xDefaultQueryIDs = map[string]string{
 	"UserByScreenName":     "ck5KkZ8t5cOmoLssopN99Q",
+	"UserByRestId":         "mxaYWwt52eAb6OAzYHMVzg",
 	"UserTweets":           "E8Wq-_jFSaU7hxVcuOPR9g",
 	"UserTweetsAndReplies": "-O3QOHrVn1aOm_cF5wyTCQ",
 	"UserMedia":            "jCRhbOzdgOHp6u9H4g2tEg",

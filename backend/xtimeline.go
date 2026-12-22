@@ -429,16 +429,42 @@ func (u *gqlUser) profile() profile {
 
 // lookupUser resolves a handle, cached for xUserTTL.
 func (s *xSession) lookupUser(ctx context.Context, handle string) (*gqlUser, error) {
-	key := strings.ToLower(handle)
+	return s.cachedUser(strings.ToLower(handle), func() (*gqlUser, error) {
+		return s.queryUser(ctx, handle, "UserByScreenName",
+			map[string]any{"screen_name": handle, "withGrokTranslatedBio": false})
+	})
+}
+
+// lookupUserByID finds an account by its ID, whatever its handle is now,
+// cached for xUserTTL.
+func (s *xSession) lookupUserByID(ctx context.Context, id string) (*gqlUser, error) {
+	return s.cachedUser("id:"+id, func() (*gqlUser, error) {
+		return s.queryUser(ctx, id, "UserByRestId",
+			map[string]any{"userId": id, "withGrokTranslatedBio": false})
+	})
+}
+
+func (s *xSession) cachedUser(key string, query func() (*gqlUser, error)) (*gqlUser, error) {
 	s.mu.Lock()
 	c, ok := s.users[key]
 	s.mu.Unlock()
 	if ok && time.Since(c.at) < xUserTTL {
 		return c.user, nil
 	}
-	body, err := s.graphql(ctx, "UserByScreenName",
-		map[string]any{"screen_name": handle, "withGrokTranslatedBio": false},
-		xUserFeatures, map[string]bool{"withAuxiliaryUserLabels": true})
+	u, err := query()
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.users[key] = xCachedUser{user: u, at: time.Now()}
+	s.mu.Unlock()
+	return u, nil
+}
+
+// queryUser runs an operation that returns one account; who names it in
+// errors.
+func (s *xSession) queryUser(ctx context.Context, who, op string, vars map[string]any) (*gqlUser, error) {
+	body, err := s.graphql(ctx, op, vars, xUserFeatures, map[string]bool{"withAuxiliaryUserLabels": true})
 	if err != nil {
 		return nil, err
 	}
@@ -458,17 +484,14 @@ func (s *xSession) lookupUser(ctx context.Context, handle string) (*gqlUser, err
 	case u == nil && len(resp.Errors) > 0:
 		return nil, classifyGraphQLErrors(resp.Errors)
 	case u == nil || u.RestID == "" && u.Typename != "UserUnavailable":
-		return nil, &XUnavailableError{Handle: handle, Reason: "not found"}
+		return nil, &XUnavailableError{Handle: who, Reason: "not found"}
 	case u.Typename == "UserUnavailable":
 		reason := strings.ToLower(u.Reason + " " + u.Message)
 		if strings.Contains(reason, "suspend") {
-			return nil, &XUnavailableError{Handle: handle, Reason: "suspended"}
+			return nil, &XUnavailableError{Handle: who, Reason: "suspended"}
 		}
-		return nil, &XUnavailableError{Handle: handle, Reason: "unavailable"}
+		return nil, &XUnavailableError{Handle: who, Reason: "unavailable"}
 	}
-	s.mu.Lock()
-	s.users[key] = xCachedUser{user: u, at: time.Now()}
-	s.mu.Unlock()
 	return u, nil
 }
 
