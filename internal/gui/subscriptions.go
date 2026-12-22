@@ -31,10 +31,10 @@ func intervalOf(label string) time.Duration {
 
 var subColumns = []ui.TableColumn{
 	{Title: "Account"},
-	{Title: "Every", Width: 100},
-	{Title: "Last check", Width: 120},
+	{Title: "Schedule", Width: 112},
+	{Title: "Last check", Width: 112},
 	{Title: "Result"},
-	{Title: "Next check", Width: 120},
+	{Title: "Next check", Width: 126, Align: ui.End},
 }
 
 func (a *App) loadSubscriptions() {
@@ -75,31 +75,47 @@ func (a *App) updateSubscription(id int64, every time.Duration, enabled bool) {
 
 func (a *App) subscriptionsPage(c *ui.Context) {
 	t := c.Theme()
-	pageHeader(c, "Subscriptions", "XDL checks these accounts on a schedule and downloads what they post. A check missed while XDL was closed runs when it starts.", nil)
+	activeCount, pausedCount := 0, 0
+	for _, s := range a.subs {
+		if s.Enabled {
+			activeCount++
+		} else {
+			pausedCount++
+		}
+	}
+
+	pageHeader(c, "Subscriptions", "XDL checks these accounts on a schedule and archives new posts automatically.", func() {
+		if activeCount > 0 {
+			dotPill(c, fmt.Sprintf("%d active", activeCount), t.Success, t.Success, t.Success.Alpha(0.13))
+		}
+		if pausedCount > 0 {
+			dotPill(c, fmt.Sprintf("%d paused", pausedCount), t.Warning, t.Warning, t.Warning.Alpha(0.13))
+		}
+	})
 
 	card(c, "", func() {
 		ui.Row(c).Gap(10).AlignItems(ui.End).Children(func() {
 			ui.Column(c).Grow(1).Gap(5).Children(func() {
-				ui.Text(c, "Account").FontSize(11.5).TextColor(t.TextMuted)
+				ui.Text(c, "Account").FontSize(11.5).FontWeight(500).TextColor(t.TextMuted)
 				known := make([]string, 0, len(a.accounts))
 				for _, acc := range a.accounts {
 					if acc.Username != "bookmarks" {
 						known = append(known, "@"+acc.Username)
 					}
 				}
-				if ui.Autocomplete(c, &a.subForm.handle, known).Placeholder("@username or profile URL").Label("Account").Submitted() {
+				if ui.Autocomplete(c, &a.subForm.handle, known).Placeholder("@username or x.com/username").Label("Account").Submitted() {
 					a.submitSubForm()
 				}
 			})
 			ui.Column(c).Width(140).Gap(5).Children(func() {
-				ui.Text(c, "Timeline").FontSize(11.5).TextColor(t.TextMuted)
+				ui.Text(c, "Timeline").FontSize(11.5).FontWeight(500).TextColor(t.TextMuted)
 				ui.Select(c, &a.subForm.timeline, timelineLabels).Label("Timeline")
 			})
-			ui.Column(c).Width(150).Gap(5).Children(func() {
-				ui.Text(c, "Check").FontSize(11.5).TextColor(t.TextMuted)
+			ui.Column(c).Width(152).Gap(5).Children(func() {
+				ui.Text(c, "Interval").FontSize(11.5).FontWeight(500).TextColor(t.TextMuted)
 				ui.Select(c, &a.subForm.interval, intervalLabels).Label("Check interval")
 			})
-			if ui.PrimaryButton(c, "Subscribe").Clicked() {
+			if iconButton(c, ui.PrimaryButton(c, ""), iconSchedule, "Subscribe").Clicked() {
 				a.submitSubForm()
 			}
 		})
@@ -107,99 +123,122 @@ func (a *App) subscriptionsPage(c *ui.Context) {
 
 	subs := a.subs
 	if len(subs) == 0 {
-		ui.Column(c).Grow(1).Center().Gap(6).Children(func() {
-			ui.Icon(c, iconSchedule).FontSize(36).TextColor(t.TextMuted.Alpha(0.5))
-			ui.Text(c, "No subscriptions yet").FontSize(14).Bold().TextColor(t.TextMuted)
-			ui.Text(c, "Subscribe to an account above, or run `xdl sub add <user> 1d`.").FontSize(12).TextColor(t.TextMuted)
-		})
+		emptyPanel(c, iconSchedule, "No subscriptions yet",
+			"Add an account above to check it automatically. Any check missed while XDL was closed catches up on launch.",
+			func() {
+				hintChip(c, "xdl sub add <user> 1d", true)
+			})
 		return
 	}
-	a.subsList.Selected = &a.subRow
-	a.subsList.Key = func(i int) any { return subs[i].ID }
-	table := ui.Table(c, &a.subsList, subColumns, len(subs), func(row, col int) {
-		s := subs[row]
-		muted := t.TextMuted
-		switch col {
-		case 0:
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				label := engine.Job{Username: s.Username, TimelineType: s.TimelineType}.Label()
-				ui.Text(c, label).FontSize(12.5).Bold().SingleLine()
-				if !s.Enabled {
-					ui.Badge(c, "Paused").Background(t.Warning.Alpha(0.15)).TextColor(t.Warning)
-				}
-			})
-		case 1:
-			ui.Text(c, intervalLabel(s.IntervalMins)).FontSize(12)
-		case 2:
-			last := "never"
-			if s.LastRun != nil {
-				last = ago(*s.LastRun)
-			}
-			ui.Text(c, last).FontSize(12).TextColor(muted)
-		case 3:
-			col := muted
-			text := s.LastMessage
-			switch s.LastStatus {
-			case "running":
-				text, col = "Checking…", t.Accent
-			case string(engine.StateFailed):
-				col = t.Danger
-			case backend.StatusUnavailable:
-				col = t.Warning
-				if s.UnavailableSince != nil {
-					text += " · since " + s.UnavailableSince.Local().Format("Jan 2")
-				}
-			case "":
-				text = "—"
-			}
-			ui.Text(c, text).FontSize(12).TextColor(col).SingleLine().Tooltip(text)
-		case 4:
-			next := until(s.NextRun)
-			if !s.Enabled {
-				next = "paused"
-			}
-			ui.Text(c, next).FontSize(12).TextColor(muted)
-		}
-	}).Grow(1).Basis(0)
 
 	var sel *backend.Subscription
 	if a.subRow >= 0 && a.subRow < len(subs) {
 		sel = &subs[a.subRow]
 	}
-	if table.Submitted() && sel != nil {
-		a.checkNow(*sel)
-	}
-	table.ContextMenu(func(m *ui.Menu) {
-		if sel == nil {
-			return
-		}
-		s := *sel
-		if m.Item("Check Now").Chosen() {
-			a.checkNow(s)
-		}
-		if s.Enabled {
-			if m.Item("Pause").Chosen() {
-				a.updateSubscription(s.ID, 0, false)
-			}
-		} else if m.Item("Resume").Chosen() {
-			a.updateSubscription(s.ID, 0, true)
-		}
-		m.Submenu("Check Every", func(m *ui.Menu) {
-			for i, label := range intervalLabels {
-				d := intervalValues[i]
-				if m.Item(label).Checked(time.Duration(s.IntervalMins)*time.Minute == d).Chosen() {
-					a.updateSubscription(s.ID, d, s.Enabled)
+
+	a.subsList.Selected = &a.subRow
+	a.subsList.Key = func(i int) any { return subs[i].ID }
+	tableFrame(c, func() {
+		table := ui.Table(c, &a.subsList, subColumns, len(subs), func(row, col int) {
+			s := subs[row]
+			isSel := row == a.subRow
+			muted := rowMutedColor(t, isSel)
+			switch col {
+			case 0:
+				ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+					label := engine.Job{Username: s.Username, TimelineType: s.TimelineType}.Label()
+					ui.Text(c, label).FontSize(12.5).FontWeight(600).SingleLine()
+					if !s.Enabled {
+						if isSel {
+							pill(c, "Paused", t.AccentText, t.AccentText.Alpha(0.22))
+						} else {
+							pill(c, "Paused", t.Warning, t.Warning.Alpha(0.15))
+						}
+					}
+				})
+			case 1:
+				ui.Text(c, intervalLabel(s.IntervalMins)).FontSize(12).SingleLine()
+			case 2:
+				last := "never"
+				if s.LastRun != nil {
+					last = ago(*s.LastRun)
 				}
+				ui.Text(c, last).FontSize(12).TextColor(muted).SingleLine()
+			case 3:
+				col := muted
+				text := s.LastMessage
+				switch s.LastStatus {
+				case "running":
+					text = "Checking…"
+					if !isSel {
+						col = t.Accent
+					} else {
+						col = t.AccentText
+					}
+				case string(engine.StateFailed):
+					if !isSel {
+						col = t.Danger
+					} else {
+						col = t.AccentText
+					}
+				case backend.StatusUnavailable:
+					if !isSel {
+						col = t.Warning
+					} else {
+						col = t.AccentText
+					}
+					if s.UnavailableSince != nil {
+						text += " · since " + s.UnavailableSince.Local().Format("Jan 2")
+					}
+				case "":
+					text = "—"
+				}
+				ui.Text(c, text).FontSize(12).TextColor(col).SingleLine().Tooltip(text)
+			case 4:
+				next := until(s.NextRun)
+				if !s.Enabled {
+					next = "paused"
+				}
+				ui.Text(c, next).FontSize(12).TextColor(muted).SingleLine()
+			}
+		}).Grow(1).Basis(0)
+
+		if table.Submitted() && sel != nil {
+			a.checkNow(*sel)
+		}
+		table.ContextMenu(func(m *ui.Menu) {
+			if sel == nil {
+				return
+			}
+			s := *sel
+			if m.Item("Check Now").Chosen() {
+				a.checkNow(s)
+			}
+			if s.Enabled {
+				if m.Item("Pause").Chosen() {
+					a.updateSubscription(s.ID, 0, false)
+				}
+			} else if m.Item("Resume").Chosen() {
+				a.updateSubscription(s.ID, 0, true)
+			}
+			m.Submenu("Check Every", func(m *ui.Menu) {
+				for i, label := range intervalLabels {
+					d := intervalValues[i]
+					if m.Item(label).Checked(time.Duration(s.IntervalMins)*time.Minute == d).Chosen() {
+						a.updateSubscription(s.ID, d, s.Enabled)
+					}
+				}
+			})
+			if m.Item("Open Folder").Chosen() {
+				a.openPath(backend.GetFolderPath(a.downloadDir(), s.Username))
+			}
+			m.Separator()
+			if m.Item("Unsubscribe…").Danger().Chosen() {
+				a.confirmSub = true
 			}
 		})
-		if m.Item("Open Folder").Chosen() {
-			a.openPath(backend.GetFolderPath(a.downloadDir(), s.Username))
-		}
-		m.Separator()
-		if m.Item("Unsubscribe…").Danger().Chosen() {
-			a.confirmSub = true
-		}
 	})
+
 	if ui.AlertDialog(c, &a.confirmSub, "Unsubscribe?", "XDL stops checking the account. Its downloads and library entry stay.",
 		"Cancel", "Unsubscribe") == 1 && sel != nil {
 		id := sel.ID
@@ -210,7 +249,8 @@ func (a *App) subscriptionsPage(c *ui.Context) {
 			a.loadSubscriptions()
 		}()
 	}
-	ui.Text(c, "Double-click to check now. Right-click to pause, change the interval or unsubscribe.").FontSize(11.5).TextColor(t.TextMuted)
+	ui.Text(c, "Double-click to check now · Right-click to pause, change interval, or unsubscribe.").
+		FontSize(11.5).TextColor(t.TextMuted)
 }
 
 func (a *App) submitSubForm() {

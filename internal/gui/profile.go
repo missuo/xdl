@@ -278,7 +278,9 @@ func (a *App) profileHeader(c *ui.Context) {
 	p := &a.prof
 	info := p.info
 	banner := variant(info.BannerVariants, "1500x500", info.Banner)
-	ui.Column(c).Shrink(0).Radius(12).Background(t.Surface).Border(1, t.Border).Clip().Children(func() {
+	card := ui.Column(c).Shrink(0).Radius(12).Background(cardBg(t)).Border(1, subtleBorder(t)).Clip()
+	cardShadow(card, t)
+	card.Children(func() {
 		if banner != "" {
 			ui.Box(c).Height(92).Shrink(0).Background(t.Border.Alpha(0.4)).Children(func() {
 				if bm := a.images.get(banner, "", imgBanner); bm != nil {
@@ -293,7 +295,7 @@ func (a *App) profileHeader(c *ui.Context) {
 				top = -34
 			}
 			avatar := variant(info.AvatarVariants, "400x400", info.ProfileImage)
-			ui.Box(c).Size(88, 88).Shrink(0).Margin(top, 0, 0, 0).Radius(44).Background(t.Surface).Center().Children(func() {
+			ui.Box(c).Size(88, 88).Shrink(0).Margin(top, 0, 0, 0).Radius(44).Background(cardBg(t)).Center().Children(func() {
 				a.roundPicture(c, avatar, firstOf(info.Nick, p.username), 80)
 			})
 			ui.Column(c).Grow(1).Basis(0).Gap(5).Padding(10, 0, 0, 0).Children(func() {
@@ -424,7 +426,7 @@ func (a *App) profileToolbar(c *ui.Context) {
 			if on {
 				chip.Background(t.Accent)
 			} else {
-				chip.Border(1, t.Border).Background(t.Surface)
+				chip.Border(1, subtleBorder(t)).Background(cardBg(t))
 			}
 			chip.Children(func() {
 				fg := t.Text
@@ -511,7 +513,7 @@ func (a *App) profileGrid(c *ui.Context) {
 	grid := ui.GridView(c, &p.grid, len(view), minCell, size, func(i int) {
 		e := p.entries[view[i]]
 		path := p.savedPath(e)
-		cell := ui.Box(c).Fill().Radius(10).Clip().Background(t.Surface).Border(1, t.Border).Cursor(ui.CursorPointer)
+		cell := ui.Box(c).Fill().Radius(10).Clip().Background(cardBg(t)).Border(1, subtleBorder(t)).Cursor(ui.CursorPointer)
 		cell.Children(func() {
 			if e.Type == "text" {
 				ui.Text(c, html.UnescapeString(e.Content)).FontSize(11.5).Padding(30, 10, 10).MaxLines(7)
@@ -566,39 +568,47 @@ func (a *App) profileList(c *ui.Context) {
 	view := p.view
 	p.rows.Selected = &p.row
 	p.rows.Key = func(i int) any { return view[i] }
-	table := ui.Table(c, &p.rows, mediaColumns, len(view), func(row, col int) {
-		e := p.entries[view[row]]
-		switch col {
-		case 0:
-			ui.Textf(c, "%d", row+1).FontSize(12).TextColor(t.TextMuted)
-		case 1:
-			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, typeIcon(e.Type)).FontSize(13).TextColor(typeColors[e.Type])
-				ui.Text(c, typeName(e.Type)).FontSize(12)
-			})
-		case 2:
-			ui.Text(c, shortDate(e.Date)).FontSize(12).SingleLine()
-		case 3:
-			ui.Text(c, strings.ReplaceAll(html.UnescapeString(e.Content), "\n", " ")).FontSize(12).SingleLine()
-		case 4:
-			if e.Width > 0 {
-				ui.Textf(c, "%d×%d", e.Width, e.Height).FontSize(12).TextColor(t.TextMuted)
+	tableFrame(c, func() {
+		table := ui.Table(c, &p.rows, mediaColumns, len(view), func(row, col int) {
+			e := p.entries[view[row]]
+			isSel := row == p.row
+			muted := rowMutedColor(t, isSel)
+			switch col {
+			case 0:
+				ui.Textf(c, "%d", row+1).FontSize(12).TextColor(muted)
+			case 1:
+				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+					icCol := typeColors[e.Type]
+					if isSel {
+						icCol = t.AccentText
+					}
+					ui.Icon(c, typeIcon(e.Type)).FontSize(13).TextColor(icCol)
+					ui.Text(c, typeName(e.Type)).FontSize(12).SingleLine()
+				})
+			case 2:
+				ui.Text(c, shortDate(e.Date)).FontSize(12).TextColor(muted).SingleLine()
+			case 3:
+				ui.Text(c, strings.ReplaceAll(html.UnescapeString(e.Content), "\n", " ")).FontSize(12).SingleLine()
+			case 4:
+				if e.Width > 0 {
+					ui.Textf(c, "%d×%d", e.Width, e.Height).FontSize(12).TextColor(muted)
+				}
+			case 5:
+				if p.savedPath(e) != "" {
+					itemStatusSelected(c, engine.StatusDownloadedBefore, isSel)
+				} else {
+					itemStatusSelected(c, "", isSel)
+				}
 			}
-		case 5:
-			if p.savedPath(e) != "" {
-				itemStatus(c, engine.StatusDownloadedBefore)
-			} else {
-				itemStatus(c, "")
+		}).Grow(1).Basis(0)
+		if table.Submitted() && p.row >= 0 {
+			p.viewer = p.row
+		}
+		table.ContextMenu(func(m *ui.Menu) {
+			if p.row >= 0 && p.row < len(view) {
+				a.mediaMenu(c, m, p.entries[view[p.row]])
 			}
-		}
-	}).Grow(1).Basis(0)
-	if table.Submitted() && p.row >= 0 {
-		p.viewer = p.row
-	}
-	table.ContextMenu(func(m *ui.Menu) {
-		if p.row >= 0 && p.row < len(view) {
-			a.mediaMenu(c, m, p.entries[view[p.row]])
-		}
+		})
 	})
 }
 
@@ -642,8 +652,9 @@ func (a *App) mediaViewer(c *ui.Context) {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Padding(28).AlignItems(ui.Stretch).
 			Background(ui.RGBA(0, 0, 0, 0.72)).Modal()
 		back.Children(func() {
-			panel := ui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Radius(14).
-				Background(t.Surface).Clip().Role(ui.RoleDialog).Label(mediaTitle(e))
+			panel := ui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Radius(16).
+				Background(cardBg(t)).Border(1, subtleBorder(t)).Clip().
+				Shadow(0, 20, 56, 0, ui.RGBA(0, 0, 0, 0.5)).Role(ui.RoleDialog).Label(mediaTitle(e))
 			panel.Children(func() {
 				ui.Box(c).Grow(1).Basis(0).MinWidth(0).Clip().Background(ui.RGB(12, 12, 14)).Children(func() {
 					a.viewerMedia(c, e)
@@ -733,8 +744,9 @@ func (a *App) viewerDetails(c *ui.Context, e backend.TimelineEntry) {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "Post").FontSize(15).Bold()
 			ui.Spacer(c)
-			b := ui.Row(c).Size(28, 28).Radius(14).Center().Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Close").Tooltip("Close (Esc)")
-			b.Children(func() { ui.Icon(c, iconClose).FontSize(16) })
+			b := ui.Row(c).Size(28, 28).Radius(14).Center().Background(insetBg(t)).Border(1, subtleBorder(t)).
+				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Close").Tooltip("Close (Esc)")
+			b.Children(func() { ui.Icon(c, iconClose).FontSize(14).TextColor(t.TextMuted) })
 			if b.Clicked() {
 				p.viewer = -1
 			}

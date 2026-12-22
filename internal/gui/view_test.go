@@ -18,7 +18,7 @@ func testApp(t *testing.T) *App {
 	store := settings.OpenPath(filepath.Join(t.TempDir(), "settings.json"))
 	eng := engine.New(store)
 	sched := schedule.New(eng)
-	return &App{
+	a := &App{
 		eng: eng, store: store, sched: sched, cfg: store.Get(),
 		srv:    server.New(eng, sched, "127.0.0.1:47399", "test", "gui"),
 		page:   pageDownload,
@@ -28,6 +28,8 @@ func testApp(t *testing.T) *App {
 		tools:   map[string]toolInfo{},
 		avatars: map[string]*ui.Bitmap{}, fetching: map[string]bool{},
 	}
+	a.loadNumbers()
+	return a
 }
 
 // Every page and settings tab builds, with and without data.

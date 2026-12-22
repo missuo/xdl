@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/missuo/xdl/backend"
@@ -44,7 +43,8 @@ func (a *App) updateTray() {
 	if queued > 0 {
 		queue = fmt.Sprintf("%d more queued", queued)
 	}
-	key := status + "|" + queue + "|" + a.apiErr
+	updLabel, updAction := a.trayUpdateEntry()
+	key := status + "|" + queue + "|" + a.apiErr + "|" + updLabel
 	if key == a.trayKey {
 		return
 	}
@@ -70,7 +70,7 @@ func (a *App) updateTray() {
 			a.downloadClipboard()
 		}},
 		&mygo.MenuItem{Label: "Open XDL", Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
-		updater.MenuItem(),
+		&mygo.MenuItem{Label: updLabel, Click: func(*mygo.MenuItem, *mygo.Window) { updAction() }},
 		&mygo.MenuItem{Label: "Open Download Folder", Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.openPath(a.downloadDir())
 		}},
@@ -80,6 +80,38 @@ func (a *App) updateTray() {
 		}},
 	)
 	a.tray.SetMenu(mygo.NewMenu(items))
+}
+
+func (a *App) trayUpdateEntry() (string, func()) {
+	if a.upd == nil {
+		return "Check for Updates…", func() { a.show() }
+	}
+	snap := a.upd.Snapshot()
+	open := func() {
+		a.show()
+		a.openUpdateSheet()
+	}
+	switch snap.Phase {
+	case updateChecking:
+		return "Checking for Updates…", open
+	case updateAvailable:
+		return "Update Available (" + displayVer(snap.Version) + ")…", open
+	case updateDownloading:
+		if snap.Total > 0 {
+			pct := int(float64(snap.Downloaded)/float64(snap.Total)*100 + 0.5)
+			return fmt.Sprintf("Downloading Update (%d%%)…", pct), open
+		}
+		return "Downloading Update…", open
+	case updateInstalling:
+		return "Installing Update…", open
+	case updateReady:
+		return "Restart to Update (" + displayVer(snap.Version) + ")", open
+	default:
+		return "Check for Updates…", func() {
+			a.show()
+			a.checkForUpdates(true)
+		}
+	}
 }
 
 // downloadClipboard queues the profile whose URL or @handle is on the

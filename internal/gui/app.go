@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/missuo/xdl/backend"
@@ -50,6 +48,9 @@ type App struct {
 	trayAnim     trayAnimator
 	trayFinished bool // a job finished since the last updateTray
 	quitting     bool
+
+	upd             *updateController
+	updateSheetOpen bool
 
 	page string
 	cfg  settings.Settings // the settings being edited
@@ -102,8 +103,9 @@ type App struct {
 	toolsChecking bool
 
 	// Logs page.
-	logs   []string
-	logSeq uint64
+	logs      []string
+	logSeq    uint64
+	logFilter string
 
 	avatars  map[string]*ui.Bitmap
 	fetching map[string]bool
@@ -142,6 +144,22 @@ func Run() error {
 	}
 	a.loadNumbers()
 
+	a.upd = newUpdateController(
+		func() {
+			mygo.RunOnMain(func() {
+				a.updateTray()
+				if a.win != nil {
+					a.win.Invalidate()
+				}
+			})
+		},
+		func(ver string, ready bool) {
+			mygo.RunOnMain(func() {
+				a.notifyUpdate(ver, ready)
+			})
+		},
+	)
+
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	go a.eng.Run(ctx)
@@ -176,19 +194,12 @@ func Run() error {
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		if a.upd != nil {
+			a.upd.Stop()
+		}
 		stop()
 		if a.tray != nil {
 			a.tray.Destroy()
-		}
-	})
-	// Updates as Sparkle offers them: a check in the background, then once
-	// a day, and a window with the release notes of a new version. Builds
-	// that cannot update themselves, as development builds, never check.
-	mygo.Use(native.New(updater.Options{Icon: appIcon}))
-	updatesOn = true
-	updater.OnChange(func() {
-		if a.win != nil {
-			a.win.Invalidate()
 		}
 	})
 	mygo.App.WhenReady(a.ready)
@@ -198,15 +209,17 @@ func Run() error {
 }
 
 func (a *App) ready() {
+	a.setupAppMenu()
 	a.win = mygo.NewWindow(mygo.WindowOptions{
-		Title:         "XDL",
-		Width:         1040,
-		Height:        720,
-		MinWidth:      820,
-		MinHeight:     560,
-		StateKey:      "main",
-		TitleBarStyle: mygo.TitleBarHidden,
-		Content:       ui.View(a.view),
+		Title:           "XDL",
+		Width:           1060,
+		Height:          730,
+		MinWidth:        840,
+		MinHeight:       580,
+		StateKey:        "main",
+		TitleBarStyle:   mygo.TitleBarHidden,
+		BackgroundColor: "light-dark(#f7f8fa, #0e1014)",
+		Content:         ui.View(a.view),
 	})
 	a.images = newImageLoader(a.win, func() string { return a.store.Get().Proxy })
 	a.win.OnClose(func(e *mygo.CloseEvent) {
@@ -232,11 +245,51 @@ func (a *App) ready() {
 		a.updateTray()
 	}
 
+	if a.upd != nil {
+		go a.upd.Start()
+	}
+
 	events, _ := a.eng.Subscribe()
 	go a.pump(events)
 	go a.loadAccounts()
 	go a.loadSubscriptions()
 	go a.watchLogs()
+}
+
+func (a *App) setupAppMenu() {
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+		{
+			Label: "XDL",
+			Submenu: []*mygo.MenuItem{
+				{Role: mygo.RoleAbout},
+				{Label: "Check for Updates…", Click: func(*mygo.MenuItem, *mygo.Window) {
+					a.show()
+					a.checkForUpdates(true)
+				}},
+				mygo.Separator(),
+				{Label: "Settings…", Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) {
+					a.show()
+					a.navigate(pageSettings)
+					if a.win != nil {
+						a.win.Invalidate()
+					}
+				}},
+				mygo.Separator(),
+				{Role: mygo.RoleServices},
+				mygo.Separator(),
+				{Role: mygo.RoleHide},
+				{Role: mygo.RoleHideOthers},
+				{Role: mygo.RoleUnhide},
+				mygo.Separator(),
+				{Role: mygo.RoleQuit},
+			},
+		},
+		{Role: mygo.RoleEditMenu},
+		{Role: mygo.RoleWindowMenu},
+	}))
 }
 
 func (a *App) show() {
@@ -401,6 +454,35 @@ func (a *App) notifyFinished(j engine.Job) {
 	}
 }
 
+func (a *App) notifyUpdate(ver string, ready bool) {
+	if !a.cfg.Notify {
+		return
+	}
+	// While the window is already active, the sidebar card signals the update
+	// without interrupting what the user is doing.
+	if a.win != nil && a.win.IsVisible() && mygo.App.IsActive() {
+		return
+	}
+	title := "XDL " + displayVer(ver) + " is available"
+	body := "Click to view release notes and install."
+	if ready {
+		title = "XDL " + displayVer(ver) + " is ready"
+		body = "Downloaded and verified. Click to restart XDL."
+	}
+	go func() {
+		n := mygo.NewNotification(mygo.NotificationOptions{ID: "xdl-update-" + ver, Title: title, Body: body})
+		n.OnClick(func() {
+			mygo.RunOnMain(func() {
+				a.show()
+				a.openUpdateSheet()
+			})
+		})
+		if err := n.Show(); err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) {
+			log.Printf("notification: %v", err)
+		}
+	}()
+}
+
 func (a *App) notify(id, title, body string) {
 	if !a.cfg.Notify {
 		return
@@ -436,7 +518,9 @@ var toastQueue []string
 // toast shows a message at the bottom of the window on its next frame.
 func (a *App) toast(msg string) {
 	toastQueue = append(toastQueue, msg)
-	a.win.Invalidate()
+	if a.win != nil {
+		a.win.Invalidate()
+	}
 }
 
 func (a *App) downloadDir() string {

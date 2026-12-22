@@ -18,9 +18,9 @@ var libraryColumns = []ui.TableColumn{
 	{Title: "Account", Sortable: true},
 	{Title: "Name", Sortable: true},
 	{Title: "Timeline", Width: 100, Sortable: true},
-	{Title: "Items", Width: 80, Align: ui.End, Sortable: true},
-	{Title: "Followers", Width: 90, Align: ui.End, Sortable: true},
-	{Title: "Fetched", Width: 140, Sortable: true},
+	{Title: "Items", Width: 86, Align: ui.End, Sortable: true},
+	{Title: "Followers", Width: 96, Align: ui.End, Sortable: true},
+	{Title: "Fetched", Width: 144, Align: ui.End, Sortable: true},
 }
 
 type libraryState struct {
@@ -70,8 +70,9 @@ func (a *App) filteredAccounts() []backend.AccountListItem {
 func (a *App) libraryPage(c *ui.Context) {
 	t := c.Theme()
 	accounts := a.filteredAccounts()
-	pageHeader(c, "Library", fmt.Sprintf("%d saved timelines. Downloading again skips what is already on disk.", len(a.accounts)), func() {
-		ui.TextInput(c, &a.libFilter).Placeholder("Filter").Label("Filter accounts").Width(180)
+	subtitle := fmt.Sprintf("%s saved timelines · Downloading again skips files already archived.", formatInt(len(a.accounts)))
+	pageHeader(c, "Library", subtitle, func() {
+		ui.SearchField(c, &a.libFilter).Placeholder("Filter accounts…").Label("Filter accounts").Width(200)
 		if ui.Button(c, "Import…").Tooltip("Import an exported .json timeline").Clicked() {
 			a.importAccount()
 		}
@@ -84,48 +85,55 @@ func (a *App) libraryPage(c *ui.Context) {
 	a.libraryActions(c, sel)
 
 	if len(accounts) == 0 {
-		ui.Column(c).Grow(1).Center().Gap(6).Children(func() {
-			ui.Icon(c, iconLibrary).FontSize(36).TextColor(t.TextMuted.Alpha(0.5))
-			msg := "Fetched accounts appear here."
-			if a.libFilter != "" {
-				msg = "No account matches the filter."
-			}
-			ui.Text(c, msg).FontSize(13).TextColor(t.TextMuted)
-		})
+		title := "No archived accounts yet"
+		msg := "Accounts you fetch or download appear here for fast browsing and incremental updates."
+		if a.libFilter != "" {
+			title = "No matching accounts"
+			msg = "No saved account matches \"" + a.libFilter + "\"."
+		}
+		emptyPanel(c, iconLibrary, title, msg, nil)
 	} else {
 		a.libList.Selected = &a.libRow
 		a.libList.Sort = &a.lib.sort
 		a.libList.Key = func(i int) any { return accounts[i].ID }
-		table := ui.Table(c, &a.libList, libraryColumns, len(accounts), func(row, col int) {
-			acc := accounts[row]
-			switch col {
-			case 0:
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "@"+acc.Username).FontSize(12.5).Bold().SingleLine()
-					if !acc.Completed {
-						ui.Badge(c, "partial").Background(t.Warning.Alpha(0.15)).TextColor(t.Warning)
-					}
-				})
-			case 1:
-				ui.Text(c, acc.Name).FontSize(12.5).SingleLine()
-			case 2:
-				ui.Text(c, labelOf(acc.MediaType)).FontSize(12)
-			case 3:
-				ui.Text(c, fmt.Sprint(acc.TotalMedia)).FontSize(12)
-			case 4:
-				ui.Text(c, compact(acc.FollowersCount)).FontSize(12).TextColor(t.TextMuted)
-			case 5:
-				ui.Text(c, acc.LastFetched).FontSize(12).TextColor(t.TextMuted).SingleLine()
+		tableFrame(c, func() {
+			table := ui.Table(c, &a.libList, libraryColumns, len(accounts), func(row, col int) {
+				acc := accounts[row]
+				isSel := row == a.libRow
+				muted := rowMutedColor(t, isSel)
+				switch col {
+				case 0:
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "@"+acc.Username).FontSize(12.5).FontWeight(600).SingleLine()
+						if !acc.Completed {
+							if isSel {
+								pill(c, "partial", t.AccentText, t.AccentText.Alpha(0.22))
+							} else {
+								pill(c, "partial", t.Warning, t.Warning.Alpha(0.15))
+							}
+						}
+					})
+				case 1:
+					ui.Text(c, acc.Name).FontSize(12.5).SingleLine()
+				case 2:
+					ui.Text(c, labelOf(acc.MediaType)).FontSize(12).TextColor(muted).SingleLine()
+				case 3:
+					ui.Text(c, formatInt(acc.TotalMedia)).FontSize(12).FontWeight(500).SingleLine()
+				case 4:
+					ui.Text(c, compact(acc.FollowersCount)).FontSize(12).TextColor(muted).SingleLine()
+				case 5:
+					ui.Text(c, acc.LastFetched).FontSize(12).TextColor(muted).SingleLine()
+				}
+			}).Grow(1).Basis(0)
+			if table.Submitted() && sel != nil {
+				a.openProfile(sel.Username, sel.MediaType)
 			}
-		}).Grow(1).Basis(0)
-		if table.Submitted() && sel != nil {
-			a.openProfile(sel.Username, sel.MediaType)
-		}
-		table.ContextMenu(func(m *ui.Menu) {
-			if sel == nil {
-				return
-			}
-			a.libraryMenu(c, m, *sel)
+			table.ContextMenu(func(m *ui.Menu) {
+				if sel == nil {
+					return
+				}
+				a.libraryMenu(c, m, *sel)
+			})
 		})
 	}
 
@@ -141,33 +149,36 @@ func (a *App) libraryPage(c *ui.Context) {
 }
 
 func (a *App) libraryActions(c *ui.Context, sel *backend.AccountListItem) {
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Wrap().Children(func() {
-		none := sel == nil
-		if iconButton(c, ui.PrimaryButton(c, ""), iconEye, "Open").Disabled(none).
+	t := c.Theme()
+	bar := ui.Row(c).Padding(9, 12).Gap(8).AlignItems(ui.Center).Radius(10).
+		Background(cardBg(t)).Border(1, subtleBorder(t)).Shrink(0).Wrap()
+	cardShadow(bar, t)
+	bar.Children(func() {
+		if sel == nil {
+			ui.Text(c, "Select an account to run actions, or double-click a row to browse its media.").
+				FontSize(12).TextColor(t.TextMuted).Padding(3, 4)
+			return
+		}
+		pill(c, "@"+sel.Username, t.Accent, t.Accent.Alpha(0.14))
+		if iconButton(c, ui.PrimaryButton(c, ""), iconEye, "Open").
 			Tooltip("Show the profile and its media (or double-click the account)").Clicked() {
 			a.openProfile(sel.Username, sel.MediaType)
 		}
-		if ui.Button(c, "Update & Download").Disabled(none).
+		if iconButton(c, ui.Button(c, ""), iconDownload, "Update & Download").
 			Tooltip("Fetch what is new, then download everything missing").Clicked() {
 			a.libraryJob(*sel, engine.ModeDownload, false)
 		}
-		if ui.Button(c, "Download Saved").Disabled(none).
+		if ui.Button(c, "Download Saved").
 			Tooltip("Download what the library holds without fetching").Clicked() {
 			a.libraryJob(*sel, engine.ModeLibrary, false)
 		}
-		if ui.Button(c, "Full Refetch").Disabled(none).
-			Tooltip("Fetch the whole timeline again and save it, without downloading").Clicked() {
-			a.libraryJob(*sel, engine.ModeFetch, true)
-		}
-		if ui.Button(c, "Open Folder").Disabled(none).Clicked() {
+		if iconButton(c, ui.Button(c, ""), iconFolder, "Open Folder").Clicked() {
 			a.openPath(backend.GetFolderPath(a.downloadDir(), sel.Username))
 		}
 		ui.Spacer(c)
 		ui.MenuButton(c, "More", func(m *ui.Menu) {
-			if sel != nil {
-				a.libraryMenu(c, m, *sel)
-			}
-		}).Disabled(none)
+			a.libraryMenu(c, m, *sel)
+		})
 	})
 }
 

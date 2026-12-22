@@ -33,13 +33,13 @@ func (a *App) checkTools() {
 func (a *App) depsSection(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "Both are optional. XDL downloads no programs: it uses the copies your package manager installs.").
+		ui.Text(c, "Optional companion tools installed through your package manager. XDL never downloads external binaries.").
 			FontSize(12).TextColor(t.TextMuted).Grow(1)
 		label := "Check Again"
 		if a.toolsChecking {
 			label = "Checking…"
 		}
-		if ui.Button(c, label).Disabled(a.toolsChecking).Clicked() {
+		if iconButton(c, ui.Button(c, ""), iconRefresh, label).Disabled(a.toolsChecking).Clicked() {
 			a.checkTools()
 		}
 	})
@@ -47,34 +47,35 @@ func (a *App) depsSection(c *ui.Context) {
 		for _, tool := range backend.Tools {
 			info, known := a.tools[tool.Name]
 			card(c, "", func() {
-				ui.Column(c).Gap(6).Children(func() {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, tool.Title).FontSize(14).Bold()
+				ui.Column(c).Gap(8).Children(func() {
+					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, tool.Title).FontSize(14).FontWeight(600)
 						switch {
 						case !known:
-							ui.Badge(c, "Checking…").Background(t.TextMuted.Alpha(0.12)).TextColor(t.TextMuted)
+							dotPill(c, "Checking…", t.TextMuted, t.TextMuted, insetBg(t))
 						case info.path == "":
-							ui.Badge(c, "Not installed").Background(t.Warning.Alpha(0.15)).TextColor(t.Warning)
+							dotPill(c, "Not installed", t.Warning, t.Warning, t.Warning.Alpha(0.14))
 						default:
-							ui.Badge(c, "Installed").Background(t.Success.Alpha(0.15)).TextColor(t.Success)
+							dotPill(c, "Installed", t.Success, t.Success, t.Success.Alpha(0.14))
 						}
 					})
-					ui.Text(c, tool.Purpose).FontSize(12).TextColor(t.TextMuted)
+					ui.Text(c, tool.Purpose).FontSize(12).LineHeight(1.45).TextColor(t.TextMuted)
 					if known && info.path != "" {
 						text := info.path
 						if info.version != "" {
-							text = info.version + " · " + text
+							text = info.version + "  ·  " + text
 						}
-						ui.Text(c, text).FontSize(11.5).TextColor(t.TextMuted).Selectable()
+						ui.Text(c, text).Font("monospace").FontSize(11.5).TextColor(t.TextMuted).
+							Padding(7, 10).Radius(7).Background(insetBg(t)).Border(1, subtleBorder(t)).Selectable()
 					}
 					if known && info.path == "" {
 						cmd := tool.InstallCommand()
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, cmd).Font("monospace").FontSize(12).Selectable().Grow(1).
-								Padding(6, 10).Radius(6).Background(t.Border.Alpha(0.35))
-							if ui.Button(c, "Copy").Clicked() {
+								Padding(7, 10).Radius(7).Background(insetBg(t)).Border(1, subtleBorder(t))
+							if iconButton(c, ui.Button(c, ""), iconCopy, "Copy").Clicked() {
 								c.WriteClipboard(cmd)
-								a.toast("Copied — run it in a terminal, then Check Again")
+								a.toast("Copied — run it in a terminal, then click Check Again")
 							}
 						})
 					}

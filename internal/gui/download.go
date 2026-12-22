@@ -39,18 +39,18 @@ type downloadForm struct {
 }
 
 func (a *App) downloadPage(c *ui.Context) {
-	pageHeader(c, "New Download", "Fetch an account's media timeline and download everything in it.", nil)
+	pageHeader(c, "New Download", "Fetch an account's timeline and archive its media locally.", nil)
 	a.newDownloadCard(c)
 	if j, ok := a.focused(); ok {
 		a.jobCard(c, j)
 	} else {
-		t := c.Theme()
-		ui.Column(c).Grow(1).Center().Gap(6).Children(func() {
-			ui.Icon(c, iconDownload).FontSize(36).TextColor(t.TextMuted.Alpha(0.5))
-			ui.Text(c, "Nothing downloading").FontSize(14).Bold().TextColor(t.TextMuted)
-			ui.Text(c, "Enter an account above, send one from the browser extension, or run `xdl download <user>`.").
-				FontSize(12).TextColor(t.TextMuted).TextAlign(ui.Center).MaxWidth(420)
-		})
+		emptyPanel(c, iconDownload, "Ready to archive",
+			"Enter a handle or profile URL above to start downloading, send one from the Chrome extension, or trigger a job from the CLI.",
+			func() {
+				hintChip(c, "@username or x.com/user", false)
+				hintChip(c, "Chrome extension", false)
+				hintChip(c, "xdl download <user>", true)
+			})
 	}
 }
 
@@ -70,40 +70,43 @@ func (a *App) newDownloadCard(c *ui.Context) {
 	card(c, "", func() {
 		ui.Row(c).Gap(10).AlignItems(ui.End).Children(func() {
 			ui.Column(c).Grow(1).Gap(5).Children(func() {
-				ui.Text(c, "Account").FontSize(11.5).TextColor(t.TextMuted)
+				ui.Text(c, "Account").FontSize(11.5).FontWeight(500).TextColor(t.TextMuted)
 				known := make([]string, 0, len(a.accounts))
 				for _, acc := range a.accounts {
 					if acc.Username != "bookmarks" {
 						known = append(known, "@"+acc.Username)
 					}
 				}
-				if ui.Autocomplete(c, &a.handle, known).Placeholder("@username or profile URL").
+				if ui.Autocomplete(c, &a.handle, known).Placeholder("@username or x.com/username").
 					Label("Account").Disabled(a.form.label == "Bookmarks").Submitted() {
 					a.startFromForm(engine.ModeDownload)
 				}
 			})
 			ui.Column(c).Width(150).Gap(5).Children(func() {
-				ui.Text(c, "Timeline").FontSize(11.5).TextColor(t.TextMuted)
+				ui.Text(c, "Timeline").FontSize(11.5).FontWeight(500).TextColor(t.TextMuted)
 				ui.Select(c, &a.form.label, timelineLabels).Label("Timeline")
 			})
+			if iconButton(c, ui.PrimaryButton(c, ""), iconDownload, "Download").Clicked() {
+				a.startFromForm(engine.ModeDownload)
+			}
 		})
-		ui.Row(c).Gap(14).AlignItems(ui.Center).Wrap().Children(func() {
+
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
 			changed := false
-			changed = ui.Checkbox(c, &a.cfg.IncludePhotos, "Photos").Changed() || changed
-			changed = ui.Checkbox(c, &a.cfg.IncludeVideos, "Videos").Changed() || changed
-			changed = ui.Checkbox(c, &a.cfg.IncludeGifs, "GIFs").Changed() || changed
-			changed = ui.Checkbox(c, &a.cfg.IncludeText, "Text").Changed() || changed
-			changed = ui.Checkbox(c, &a.cfg.Retweets, "Retweets").Changed() || changed
+			changed = filterToggleChip(c, "f-photos", &a.cfg.IncludePhotos, iconImage, "Photos") || changed
+			changed = filterToggleChip(c, "f-videos", &a.cfg.IncludeVideos, iconVideo, "Videos") || changed
+			changed = filterToggleChip(c, "f-gifs", &a.cfg.IncludeGifs, iconGIF, "GIFs") || changed
+			changed = filterToggleChip(c, "f-text", &a.cfg.IncludeText, iconText, "Text") || changed
+			changed = filterToggleChip(c, "f-rt", &a.cfg.Retweets, iconRepeat, "Retweets") || changed
 			if changed {
 				a.saveSettings()
 			}
-			ui.Checkbox(c, &a.form.full, "Full refetch").Tooltip("Fetch the whole timeline again instead of stopping where the library's copy begins")
+			ui.Box(c).Width(1).Height(18).Background(subtleBorder(t)).Margin(0, 4).Shrink(0)
+			ui.Checkbox(c, &a.form.full, "Full refetch").
+				Tooltip("Fetch the whole timeline again instead of stopping where the library's copy begins")
 			ui.Spacer(c)
 			if ui.Button(c, "Fetch Only").Tooltip("Save the timeline to the library without downloading").Clicked() {
 				a.startFromForm(engine.ModeFetch)
-			}
-			if ui.PrimaryButton(c, "Download").Clicked() {
-				a.startFromForm(engine.ModeDownload)
 			}
 		})
 	}).Shrink(0)
@@ -120,10 +123,10 @@ func (a *App) jobCard(c *ui.Context, j engine.Job) {
 				}
 				picture = j.Account.ProfileImage
 			}
-			ui.Avatar(c, nick, a.avatar(picture)).Width(44).Height(44)
-			ui.Column(c).Grow(1).Gap(3).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, nick).FontSize(15).Bold().SingleLine()
+			ui.Avatar(c, nick, a.avatar(picture)).Size(44, 44).Radius(22).Shrink(0)
+			ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+					ui.Text(c, nick).FontSize(15).FontWeight(700).SingleLine()
 					stateBadge(c, j.State)
 				})
 				var parts []string
@@ -135,42 +138,70 @@ func (a *App) jobCard(c *ui.Context, j engine.Job) {
 					parts = append(parts, compact(j.Account.FollowersCount)+" followers")
 				}
 				if j.Fetched > 0 {
-					parts = append(parts, fmt.Sprintf("%d items (%d new)", j.Fetched, j.New))
+					parts = append(parts, fmt.Sprintf("%s items (%s new)", formatInt(j.Fetched), formatInt(j.New)))
 				}
-				ui.Text(c, strings.Join(parts, " · ")).FontSize(12).TextColor(t.TextMuted).SingleLine()
+				ui.Text(c, strings.Join(parts, "  ·  ")).FontSize(12).TextColor(t.TextMuted).SingleLine()
 			})
-			if !j.State.Finished() {
-				if ui.Button(c, "Stop").Clicked() {
-					a.eng.Cancel(j.ID)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+				if !j.State.Finished() {
+					if iconButton(c, ui.Button(c, ""), iconStop, "Stop").Clicked() {
+						a.eng.Cancel(j.ID)
+					}
+				} else if j.Mode != engine.ModeFetch {
+					if iconButton(c, ui.Button(c, ""), iconRefresh, "Download Again").
+						Tooltip("Download what the library holds; existing files are skipped").Clicked() {
+						a.submit(engine.Request{Username: j.Username, TimelineType: j.TimelineType, Mode: engine.ModeLibrary})
+					}
 				}
-			} else if j.Mode != engine.ModeFetch {
-				if ui.Button(c, "Download Again").Tooltip("Download what the library holds; existing files are skipped").Clicked() {
-					a.submit(engine.Request{Username: j.Username, TimelineType: j.TimelineType, Mode: engine.ModeLibrary})
+				if j.OutputDir != "" {
+					if iconButton(c, ui.Button(c, ""), iconFolder, "Open Folder").Clicked() {
+						a.openPath(a.jobFolder(j))
+					}
 				}
-			}
-			if j.OutputDir != "" {
-				if ui.Button(c, "Open Folder").Clicked() {
-					a.openPath(a.jobFolder(j))
-				}
-			}
+			})
 		})
-		switch j.State {
-		case engine.StateQueued:
-			ui.Progress(c, 0).Label("Queued")
-		case engine.StateFetching:
-			ui.Progress(c, -1).Label("Fetching")
-		case engine.StateDownloading:
-			ui.Progress(c, float64(j.Percent)/100).Label("Downloading")
+
+		if !j.State.Finished() {
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				switch j.State {
+				case engine.StateQueued:
+					ui.Progress(c, 0).Grow(1).Height(7).Radius(3.5).Label("Queued")
+				case engine.StateFetching:
+					ui.Progress(c, -1).Grow(1).Height(7).Radius(3.5).Label("Fetching")
+				case engine.StateDownloading:
+					ui.Progress(c, float64(j.Percent)/100).Grow(1).Height(7).Radius(3.5).Label("Downloading")
+					ui.Textf(c, "%d%%", j.Percent).FontSize(12).FontWeight(600).TextColor(t.Accent).Shrink(0)
+				}
+			})
 		}
-		status := j.Summary()
-		col := t.TextMuted
+
 		if j.State == engine.StateFailed {
-			col = t.Danger
+			ui.Row(c).Gap(8).Padding(8, 11).Radius(8).Background(t.Danger.Alpha(0.10)).
+				Border(1, t.Danger.Alpha(0.28)).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconX).FontSize(14).TextColor(t.Danger).Shrink(0)
+				ui.Text(c, j.Summary()).FontSize(12).TextColor(t.Danger).Selectable().Grow(1)
+			})
+		} else {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+				ui.Text(c, j.Summary()).FontSize(12).TextColor(t.TextMuted).Selectable()
+				if j.State == engine.StateDownloading || (j.State.Finished() && j.Total > 0) {
+					ui.Spacer(c)
+					metric := func(val int, label string, col ui.Color) {
+						ui.Row(c).Gap(4).Padding(2.5, 8).Radius(6).Background(insetBg(t)).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, formatInt(val)).FontSize(11.5).FontWeight(600).TextColor(col)
+							ui.Text(c, label).FontSize(11).TextColor(t.TextMuted)
+						})
+					}
+					metric(j.Downloaded, "downloaded", t.Success)
+					metric(j.Skipped+j.Known, "skipped", t.TextMuted)
+					failCol := t.TextMuted
+					if j.Failed > 0 {
+						failCol = t.Danger
+					}
+					metric(j.Failed, "failed", failCol)
+				}
+			})
 		}
-		if j.State == engine.StateDownloading || j.State.Finished() && j.Total > 0 {
-			status += fmt.Sprintf("  ·  %d downloaded, %d already downloaded, %d failed", j.Downloaded, j.Skipped+j.Known, j.Failed)
-		}
-		ui.Text(c, status).FontSize(12).TextColor(col).Selectable()
 	}).Shrink(0)
 
 	if len(a.items) > 0 && a.itemsJob == j.ID {
@@ -194,11 +225,11 @@ func (a *App) jobFolder(j engine.Job) string {
 }
 
 var itemColumns = []ui.TableColumn{
-	{Title: "#", Width: 54, Align: ui.End, Fixed: true},
-	{Title: "Type", Width: 72},
-	{Title: "Date", Width: 150},
-	{Title: "Tweet"},
-	{Title: "Status", Width: 110},
+	{Title: "#", Width: 48, Align: ui.End, Fixed: true},
+	{Title: "Type", Width: 88},
+	{Title: "Date", Width: 138},
+	{Title: "Post"},
+	{Title: "Status", Width: 146},
 }
 
 func (a *App) itemsTable(c *ui.Context) {
@@ -206,45 +237,56 @@ func (a *App) itemsTable(c *ui.Context) {
 	items := a.items
 	a.itemsList.Selected = &a.itemRow
 	a.itemsList.Key = func(i int) any { return i }
-	table := ui.Table(c, &a.itemsList, itemColumns, len(items), func(row, col int) {
-		it := items[row]
-		switch col {
-		case 0:
-			ui.Textf(c, "%d", row+1).TextColor(t.TextMuted).FontSize(12)
-		case 1:
-			ui.Text(c, it.Type).FontSize(12)
-		case 2:
-			ui.Text(c, shortDate(it.Date)).FontSize(12).SingleLine()
-		case 3:
-			text := it.Content
-			if text == "" {
-				text = it.URL
+	tableFrame(c, func() {
+		table := ui.Table(c, &a.itemsList, itemColumns, len(items), func(row, col int) {
+			it := items[row]
+			sel := row == a.itemRow
+			muted := rowMutedColor(t, sel)
+			switch col {
+			case 0:
+				ui.Textf(c, "%d", row+1).TextColor(muted).FontSize(12)
+			case 1:
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					icCol := typeColors[it.Type]
+					if sel {
+						icCol = t.AccentText
+					}
+					ui.Icon(c, typeIcon(it.Type)).FontSize(13).TextColor(icCol)
+					ui.Text(c, typeName(it.Type)).FontSize(12).SingleLine()
+				})
+			case 2:
+				ui.Text(c, shortDate(it.Date)).FontSize(12).TextColor(muted).SingleLine()
+			case 3:
+				text := it.Content
+				if text == "" {
+					text = it.URL
+				}
+				ui.Text(c, strings.ReplaceAll(html.UnescapeString(text), "\n", " ")).FontSize(12).SingleLine()
+			case 4:
+				itemStatusSelected(c, it.Status, sel)
 			}
-			ui.Text(c, strings.ReplaceAll(html.UnescapeString(text), "\n", " ")).FontSize(12).SingleLine()
-		case 4:
-			itemStatus(c, it.Status)
+		}).Grow(1).Basis(0)
+		if table.Submitted() && a.itemRow >= 0 && a.itemRow < len(items) {
+			a.openItem(items[a.itemRow])
 		}
-	}).Grow(1).Basis(0).MinHeight(160)
-	if table.Submitted() && a.itemRow >= 0 && a.itemRow < len(items) {
-		a.openItem(items[a.itemRow])
-	}
-	table.ContextMenu(func(m *ui.Menu) {
-		if a.itemRow < 0 || a.itemRow >= len(items) {
-			return
-		}
-		it := items[a.itemRow]
-		if m.Item("Open File").Disabled(it.Path == "").Chosen() {
-			a.openPath(it.Path)
-		}
-		if m.Item("Show in Folder").Disabled(it.Path == "").Chosen() {
-			a.openPath(filepath.Dir(it.Path))
-		}
-		if m.Item("Open Tweet on X").Chosen() {
-			c.OpenURL(fmt.Sprintf("https://x.com/i/status/%d", int64(it.TweetID)))
-		}
-		if m.Item("Copy Media URL").Chosen() {
-			c.WriteClipboard(it.URL)
-		}
+		table.ContextMenu(func(m *ui.Menu) {
+			if a.itemRow < 0 || a.itemRow >= len(items) {
+				return
+			}
+			it := items[a.itemRow]
+			if m.Item("Open File").Disabled(it.Path == "").Chosen() {
+				a.openPath(it.Path)
+			}
+			if m.Item("Show in Folder").Disabled(it.Path == "").Chosen() {
+				a.openPath(filepath.Dir(it.Path))
+			}
+			if m.Item("Open Post on X").Chosen() {
+				c.OpenURL(fmt.Sprintf("https://x.com/i/status/%d", int64(it.TweetID)))
+			}
+			if m.Item("Copy Media URL").Chosen() {
+				c.WriteClipboard(it.URL)
+			}
+		})
 	})
 }
 
@@ -255,32 +297,49 @@ func (a *App) openItem(it engine.Item) {
 }
 
 func itemStatus(c *ui.Context, status string) {
+	itemStatusSelected(c, status, false)
+}
+
+func itemStatusSelected(c *ui.Context, status string, sel bool) {
 	t := c.Theme()
+	muted := rowMutedColor(t, sel)
 	switch status {
 	case "success":
+		icCol := t.Success
+		if sel {
+			icCol = t.AccentText
+		}
 		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconCheck).TextColor(t.Success).FontSize(13)
-			ui.Text(c, "Downloaded").FontSize(12)
+			ui.Icon(c, iconCheck).TextColor(icCol).FontSize(13)
+			ui.Text(c, "Downloaded").FontSize(12).SingleLine()
 		})
 	case "skipped":
 		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconSkip).TextColor(t.TextMuted).FontSize(13)
-			ui.Text(c, "On disk").FontSize(12).TextColor(t.TextMuted)
+			ui.Icon(c, iconSkip).TextColor(muted).FontSize(13)
+			ui.Text(c, "On disk").FontSize(12).TextColor(muted).SingleLine()
 		})
 	case "failed":
+		col := t.Danger
+		if sel {
+			col = t.AccentText
+		}
 		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconX).TextColor(t.Danger).FontSize(13)
-			ui.Text(c, "Failed").FontSize(12).TextColor(t.Danger)
+			ui.Icon(c, iconX).TextColor(col).FontSize(13)
+			ui.Text(c, "Failed").FontSize(12).TextColor(col).SingleLine()
 		})
 	case engine.StatusDownloadedBefore:
 		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconBefore).TextColor(t.TextMuted).FontSize(13)
-			ui.Text(c, "Downloaded before").FontSize(12).TextColor(t.TextMuted)
+			ui.Icon(c, iconBefore).TextColor(muted).FontSize(13)
+			ui.Text(c, "Previously saved").FontSize(12).TextColor(muted).SingleLine()
 		})
 	case "cancelled":
-		ui.Text(c, "Stopped").FontSize(12).TextColor(t.Warning)
+		col := t.Warning
+		if sel {
+			col = t.AccentText
+		}
+		ui.Text(c, "Stopped").FontSize(12).TextColor(col).SingleLine()
 	default:
-		ui.Text(c, "—").FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, "—").FontSize(12).TextColor(muted).SingleLine()
 	}
 }
 

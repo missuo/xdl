@@ -8,12 +8,10 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/missuo/xdl/backend"
 	"github.com/missuo/xdl/internal/settings"
-	"github.com/missuo/xdl/internal/version"
 )
 
 func (a *App) loadToken() {
@@ -66,12 +64,15 @@ func (a *App) chooseFolder() {
 var settingsTabs = []string{"General", "Downloads", "Dependencies", "Integrations"}
 
 func (a *App) settingsPage(c *ui.Context) {
-	pageHeader(c, "Settings", "Shared with the CLI and `xdl serve`: "+settings.Path(), nil)
+	pageHeader(c, "Settings", "Shared with the CLI and local server · "+settings.Path(), nil)
 	a.historyDialog(c)
-	if ui.Segmented(c, &a.settingsTab, settingsTabs...).Label("Settings section").Changed() && a.settingsTab == 2 && a.toolsChecked.IsZero() {
-		a.checkTools()
-	}
-	ui.Scroll(c).Grow(1).Basis(0).Gap(16).Padding(0, 4, 8, 0).Children(func() {
+	// Keep the segmented tab bar compact rather than stretching across the page.
+	ui.Row(c).Shrink(0).Children(func() {
+		if ui.Segmented(c, &a.settingsTab, settingsTabs...).Label("Settings section").Changed() && a.settingsTab == 2 && a.toolsChecked.IsZero() {
+			a.checkTools()
+		}
+	})
+	ui.Scroll(c).Grow(1).Basis(0).Gap(14).Padding(0, 4, 10, 0).Children(func() {
 		switch a.settingsTab {
 		case 0:
 			a.generalSettings(c)
@@ -86,7 +87,16 @@ func (a *App) settingsPage(c *ui.Context) {
 }
 
 func (a *App) generalSettings(c *ui.Context) {
-	card(c, "X Account", func() {
+	t := c.Theme()
+	a.updateSettingsCard(c)
+
+	cardWithHeader(c, "X Account", "", func() {
+		if a.tokenSaved {
+			dotPill(c, "Connected", t.Success, t.Success, t.Success.Alpha(0.14))
+		} else {
+			dotPill(c, "Not configured", t.Warning, t.Warning, t.Warning.Alpha(0.14))
+		}
+	}, func() {
 		ui.Form(c, func() {
 			ui.Field(c, "auth_token", func() {
 				ui.Row(c).Gap(8).Children(func() {
@@ -98,76 +108,81 @@ func (a *App) generalSettings(c *ui.Context) {
 			}).Description(tokenHint(a.tokenSaved, a.token))
 		})
 	})
+
 	card(c, "Fetching", func() {
 		ui.Form(c, func() {
 			ui.Field(c, "Video quality", func() {
-				if ui.Select(c, &a.cfg.VideoQuality, settings.VideoQualities).Width(140).Changed() {
+				if ui.Select(c, &a.cfg.VideoQuality, settings.VideoQualities).Width(150).Changed() {
 					a.saveSettings()
 				}
 			})
 			ui.Field(c, "Image size", func() {
-				if ui.Select(c, &a.cfg.ImageSize, settings.ImageSizes).Width(140).Changed() {
+				if ui.Select(c, &a.cfg.ImageSize, settings.ImageSizes).Width(150).Changed() {
 					a.saveSettings()
 				}
 			})
 			ui.Field(c, "Seconds per page", func() {
-				if ui.NumberInput(c, &a.timeout, 10, 600, 10).Width(110).Changed() {
+				if ui.NumberInput(c, &a.timeout, 10, 600, 10).Width(116).Changed() {
 					a.saveSettings()
 				}
-			}).Description("A page that takes longer stops the fetch; what came before is kept.")
+			}).Description("A page taking longer stops the fetch while preserving everything already fetched.")
 			ui.Field(c, "Incremental refetch", func() {
 				if ui.Switch(c, &a.cfg.Incremental).Changed() {
 					a.saveSettings()
 				}
-			}).Description("Refetching a complete account stops where its saved copy begins.")
+			}).Description("Stops refetching a completed account where its saved library copy begins.")
 			ui.Field(c, "Proxy", func() {
-				if ui.TextInput(c, &a.cfg.Proxy).Placeholder("http://127.0.0.1:7890 — empty uses the system's").Changed() {
+				if ui.TextInput(c, &a.cfg.Proxy).Placeholder("http://127.0.0.1:7890 — leave empty for system proxy").Changed() {
 					a.saveSettings()
 				}
 			})
 		})
 	})
-	a.updateSettings(c)
+
 	card(c, "Notifications", func() {
 		ui.Form(c, func() {
 			ui.Field(c, "Notify when a job finishes", func() {
 				if ui.Switch(c, &a.cfg.Notify).Changed() {
 					a.saveSettings()
 				}
-			}).Description("Jobs from the browser, the CLI, agents and subscriptions say when they are done; the app's own only while XDL is in the background.")
+			}).Description("Alerts on completed browser, CLI, agent, and subscription jobs, or app jobs while XDL is in the background.")
 		})
 	})
-	ui.Row(c).Children(func() {
+
+	ui.Row(c).Padding(4, 0, 0, 0).Children(func() {
 		ui.Spacer(c)
 		if ui.Button(c, "Restore Defaults").Clicked() {
 			a.cfg = settings.Defaults()
 			a.loadNumbers()
 			a.saveSettings()
+			a.toast("Restored default settings")
 		}
 	})
 }
 
 func (a *App) downloadSettings(c *ui.Context) {
+	t := c.Theme()
 	card(c, "Downloads", func() {
 		ui.Form(c, func() {
 			ui.Field(c, "Folder", func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, a.downloadDir()).FontSize(12.5).SingleLine().Grow(1).Selectable()
+					ui.Text(c, a.downloadDir()).FontSize(12).Font("monospace").SingleLine().Grow(1).Selectable().
+						Padding(6, 10).Radius(7).Background(insetBg(t)).Border(1, subtleBorder(t))
 					if ui.Button(c, "Choose…").Clicked() {
 						a.chooseFolder()
 					}
-					if ui.Button(c, "Open").Clicked() {
+					if iconButton(c, ui.Button(c, ""), iconFolder, "Open").Clicked() {
 						a.openPath(a.downloadDir())
 					}
 				})
 			})
 			ui.Field(c, "Parallel downloads", func() {
-				if ui.NumberInput(c, &a.concurrent, 1, 50, 1).Width(110).Changed() {
+				if ui.NumberInput(c, &a.concurrent, 1, 50, 1).Width(116).Changed() {
 					a.saveSettings()
 				}
 			})
 			ui.Field(c, "Retries per file", func() {
-				if ui.NumberInput(c, &a.retries, 1, 5, 1).Width(110).Changed() {
+				if ui.NumberInput(c, &a.retries, 1, 5, 1).Width(116).Changed() {
 					a.saveSettings()
 				}
 			})
@@ -183,9 +198,12 @@ func (a *App) downloadSettings(c *ui.Context) {
 			})
 		})
 	})
-	card(c, "Download History", func() {
+
+	cardWithHeader(c, "Download History", "", func() {
+		pill(c, formatInt(a.historyCount)+" recorded", t.TextMuted, insetBg(t))
+	}, func() {
 		ui.Form(c, func() {
-			ui.Field(c, "Skip what was downloaded before", func() {
+			ui.Field(c, "Skip previously downloaded", func() {
 				if ui.Switch(c, &a.cfg.DownloadHistory).Changed() {
 					a.saveSettings()
 				}
@@ -198,6 +216,7 @@ func (a *App) downloadSettings(c *ui.Context) {
 			}
 		})
 	})
+
 	card(c, "File Names", func() {
 		ui.Form(c, func() {
 			ui.Field(c, "File name", func() {
@@ -212,20 +231,21 @@ func (a *App) downloadSettings(c *ui.Context) {
 			}).Description("{handle} {name} {date}")
 		})
 	})
+
 	card(c, "GIFs", func() {
 		ui.Form(c, func() {
 			ui.Field(c, "Convert to .gif after download", func() {
 				if ui.Switch(c, &a.cfg.AutoConvertGIFs).Disabled(!backend.IsFFmpegInstalled()).Changed() {
 					a.saveSettings()
 				}
-			}).Description("X serves GIFs as MP4 videos; converting needs FFmpeg.")
+			}).Description("X serves GIFs as MP4 videos; converting requires FFmpeg.")
 			ui.Field(c, "Quality", func() {
-				if ui.Select(c, &a.cfg.GIFQuality, settings.GIFQualities).Width(140).Changed() {
+				if ui.Select(c, &a.cfg.GIFQuality, settings.GIFQualities).Width(150).Changed() {
 					a.saveSettings()
 				}
 			})
 			ui.Field(c, "Resolution", func() {
-				if ui.Select(c, &a.cfg.GIFResolution, settings.GIFResolutions).Width(140).Changed() {
+				if ui.Select(c, &a.cfg.GIFResolution, settings.GIFResolutions).Width(150).Changed() {
 					a.saveSettings()
 				}
 			})
@@ -236,48 +256,55 @@ func (a *App) downloadSettings(c *ui.Context) {
 func (a *App) integrations(c *ui.Context) {
 	t := c.Theme()
 	exe, _ := os.Executable()
-	status := "Listening on http://" + a.srv.Addr()
-	col := t.TextMuted
-	if a.apiErr != "" {
-		status, col = a.apiErr, t.Danger
-	}
+
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		if a.apiErr != "" {
+			dotPill(c, "Local bridge unavailable", t.Danger, t.Danger, t.Danger.Alpha(0.14))
+			ui.Text(c, a.apiErr).FontSize(12).TextColor(t.Danger).Selectable()
+		} else {
+			dotPill(c, "Bridge listening", t.Success, t.Success, t.Success.Alpha(0.14))
+			ui.Text(c, "http://"+a.srv.Addr()).Font("monospace").FontSize(12).TextColor(t.TextMuted).Selectable()
+		}
+	})
+
 	integration := func(ic *ui.SVG, title, body string, actions func()) {
 		card(c, "", func() {
-			ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
-				ui.Icon(c, ic).FontSize(22).TextColor(t.Accent)
-				ui.Column(c).Grow(1).Gap(6).Children(func() {
-					ui.Text(c, title).FontSize(13.5).Bold()
-					ui.Text(c, body).FontSize(12).TextColor(t.TextMuted)
-					ui.Row(c).Gap(8).Wrap().Children(actions)
+			ui.Row(c).Gap(14).AlignItems(ui.Start).Children(func() {
+				ui.Row(c).Size(38, 38).Radius(10).Center().Background(t.Accent.Alpha(0.12)).
+					Border(1, t.Accent.Alpha(0.24)).Shrink(0).Children(func() {
+					ui.Icon(c, ic).FontSize(18).TextColor(t.Accent)
+				})
+				ui.Column(c).Grow(1).Basis(0).Gap(6).Children(func() {
+					ui.Text(c, title).FontSize(14).FontWeight(600)
+					ui.Text(c, body).FontSize(12).LineHeight(1.45).TextColor(t.TextMuted)
+					ui.Row(c).Gap(8).Margin(2, 0, 0, 0).Wrap().Children(actions)
 				})
 			})
 		})
 	}
-	ui.Text(c, status).FontSize(12).TextColor(col).Selectable()
 
 	integration(iconExtension, "Chrome extension",
-		"Adds an XDL button to Chrome: on an X profile it sends the account here, which fetches and downloads it with these settings.",
+		"Adds an XDL button to X profiles in Chrome so one click sends the account straight into this queue.",
 		func() {
 			ext := extensionDir()
-			if ui.Button(c, "Show Extension Folder").Disabled(ext == "").
+			if iconButton(c, ui.Button(c, ""), iconFolder, "Show Extension Folder").Disabled(ext == "").
 				Tooltip("In chrome://extensions turn on Developer mode, then Load unpacked this folder").Clicked() {
 				a.openPath(ext)
 			}
-			if ui.Button(c, "Copy chrome://extensions").Clicked() {
+			if iconButton(c, ui.Button(c, ""), iconCopy, "Copy chrome://extensions").Clicked() {
 				c.WriteClipboard("chrome://extensions")
 				a.toast("Copied chrome://extensions — paste it in Chrome's address bar")
 			}
 		})
 
-	integration(iconLogs, "Command line",
-		"This app's executable is also the `xdl` command: `xdl download <user>`, `xdl sub add <user> 1d`, `xdl jobs`… Jobs it starts join this queue.",
+	integration(iconTerminal, "Command line",
+		"The app binary also acts as the xdl CLI (xdl download, xdl sub add, xdl jobs). Jobs started from the terminal join this queue.",
 		func() {
 			cmd := `sudo ln -sf "` + exe + `" /usr/local/bin/xdl`
 			if runtime.GOOS == "windows" {
-				// XDL.exe has no console: the release's xdl.exe is the CLI.
 				cmd = `xdl.exe help`
 			}
-			if ui.Button(c, "Copy Install Command").Tooltip(cmd).Clicked() {
+			if iconButton(c, ui.Button(c, ""), iconCopy, "Copy Install Command").Tooltip(cmd).Clicked() {
 				c.WriteClipboard(cmd)
 				a.toast("Copied — paste it in a terminal")
 			}
@@ -289,18 +316,17 @@ func (a *App) integrations(c *ui.Context) {
   }
 }`
 	integration(iconAgent, "AI agents (MCP)",
-		"Lets agents such as Claude download accounts, follow jobs, search the library and manage subscriptions. "+
-			"Add the server to the agent's MCP settings; it talks to this app while it runs.",
+		"Lets agents such as Claude download accounts, inspect the queue, search the library, and manage subscriptions while XDL is running.",
 		func() {
-			if ui.Button(c, "Copy MCP Config").Tooltip(mcpConfig).Clicked() {
+			if iconButton(c, ui.Button(c, ""), iconCopy, "Copy MCP Config").Tooltip(mcpConfig).Clicked() {
 				c.WriteClipboard(mcpConfig)
 				a.toast("Copied the MCP server config")
 			}
-			if ui.Button(c, "Copy Claude Code Command").Clicked() {
+			if iconButton(c, ui.Button(c, ""), iconCopy, "Copy Claude Code Command").Clicked() {
 				c.WriteClipboard(`claude mcp add xdl -- "` + exe + `" mcp`)
 				a.toast("Copied — run it in a terminal")
 			}
-			if ui.Button(c, "Copy HTTP Endpoint").Tooltip("Streamable HTTP; send the bearer token from api.json").Clicked() {
+			if iconButton(c, ui.Button(c, ""), iconCopy, "Copy HTTP Endpoint").Tooltip("Streamable HTTP; send the bearer token from api.json").Clicked() {
 				c.WriteClipboard("http://" + a.srv.Addr() + "/mcp")
 				a.toast("Copied the MCP endpoint")
 			}
@@ -308,7 +334,7 @@ func (a *App) integrations(c *ui.Context) {
 }
 
 func (a *App) historyHint() string {
-	return fmt.Sprintf("Remembers each photo and video by its X media ID (%d so far), so a job skips it without a request — even after you renamed, moved or deleted the file, or changed the name templates.", a.historyCount)
+	return fmt.Sprintf("Remembers each photo and video by its X media ID (%s so far), skipping it without a network request even after renaming or moving files.", formatInt(a.historyCount))
 }
 
 func (a *App) loadHistoryCount() {
@@ -337,11 +363,11 @@ func (a *App) historyDialog(c *ui.Context) {
 func tokenHint(saved bool, token string) string {
 	switch {
 	case !saved:
-		return "Not set. Copy the auth_token cookie of x.com from your browser; it stays in the macOS Keychain."
+		return "Copy the auth_token cookie from x.com in your browser; it is stored securely in your system Keychain."
 	case len(strings.TrimSpace(token)) != 40:
 		return "Saved. (auth_token cookies are usually 40 characters.)"
 	}
-	return "Saved in the macOS Keychain. Save an empty field to remove it."
+	return "Stored securely in your system Keychain. Save an empty field to remove it."
 }
 
 // extensionDir finds the Chrome extension: in the app's Resources, or
@@ -369,54 +395,4 @@ func extensionDir() string {
 		}
 	}
 	return ""
-}
-
-// updatesOn is set once the updater plugin is in use (not in tests).
-var updatesOn bool
-
-// updateSettings is the card of updates: the version, a check now, and
-// whether XDL checks, and installs, by itself.
-func (a *App) updateSettings(c *ui.Context) {
-	if !updatesOn {
-		return
-	}
-	t := c.Theme()
-	card(c, "Updates", func() {
-		ui.Form(c, func() {
-			ui.Field(c, "Version", func() {
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, version.Version).FontSize(13).Bold()
-					if v := updater.AvailableVersion(); v != "" {
-						ui.Badge(c, v+" is available").Background(t.Accent.Alpha(0.15)).TextColor(t.Accent)
-					}
-					ui.Spacer(c)
-					if ui.Button(c, "Check for Updates…").Disabled(!mygo.Updater.Enabled()).Clicked() {
-						updater.CheckForUpdates()
-					}
-				})
-			}).Description(a.updateHint())
-			auto := updater.AutomaticChecks()
-			ui.Field(c, "Check automatically", func() {
-				if ui.Switch(c, &auto).Disabled(!mygo.Updater.Enabled()).Changed() {
-					updater.SetAutomaticChecks(auto)
-				}
-			}).Description("Once a day, and when XDL starts.")
-			install := updater.AutomaticDownloads()
-			ui.Field(c, "Install updates automatically", func() {
-				if ui.Switch(c, &install).Disabled(!mygo.Updater.Enabled() || !auto).Changed() {
-					updater.SetAutomaticDownloads(install)
-				}
-			}).Description("A new version downloads in the background and runs the next time XDL starts.")
-		})
-	})
-}
-
-func (a *App) updateHint() string {
-	if !mygo.Updater.Enabled() {
-		return "This copy of XDL cannot update itself (a development build, or one installed where it cannot write)."
-	}
-	if last := updater.LastCheck(); !last.IsZero() {
-		return "Last checked " + last.Local().Format("2006-01-02 15:04") + ". Updates are signed; XDL installs only what its release key signed."
-	}
-	return "Updates are signed; XDL installs only what its release key signed."
 }

@@ -7,9 +7,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/missuo/xdl/internal/engine"
+	"github.com/missuo/xdl/internal/version"
 )
 
 func (a *App) view(c *ui.Context) {
+	c.SetTheme(xdlTheme(c.Theme()))
 	for _, m := range toastQueue {
 		c.Toast(m)
 	}
@@ -21,7 +23,7 @@ func (a *App) view(c *ui.Context) {
 			// The window controls sit over the sidebar: the page starts
 			// at the top, its header dragging the window.
 			bar := c.TitleBar()
-			body := ui.Column(c).Grow(1).Padding(max(bar.Height, 28)+6, 28, 22).Gap(16)
+			body := ui.Column(c).Grow(1).Padding(max(bar.Height, 28)+8, 28, 22).Gap(16)
 			body.Children(func() {
 				switch a.page {
 				case pageDownload:
@@ -42,6 +44,7 @@ func (a *App) view(c *ui.Context) {
 			})
 		})
 	})
+	a.updateModal(c)
 }
 
 func (a *App) sidebar(c *ui.Context) {
@@ -56,19 +59,32 @@ func (a *App) sidebar(c *ui.Context) {
 			running++
 		}
 	}
-	ui.Column(c).Width(212).Shrink(0).Background(t.Surface).Border(0, t.Border).Children(func() {
-		// Under the window controls, level with the page's title.
-		ui.Column(c).Padding(max(bar.Height, 28)+6, 20, 14).Gap(1).Shrink(0).DragWindow().Children(func() {
-			ui.Text(c, "XDL").FontSize(22).Bold()
-			ui.Text(c, "X media downloader").FontSize(11.5).TextColor(t.TextMuted)
+	ui.Column(c).Width(228).Shrink(0).Background(sidebarBg(t)).
+		BorderWidth(0, 1, 0, 0).BorderColor(subtleBorder(t)).Children(func() {
+		// Brand header under traffic lights, level with page title.
+		ui.Row(c).Padding(max(bar.Height, 28)+8, 16, 14).Gap(10).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
+			if bm := appIconBitmap(); bm != nil {
+				ui.Image(c, bm).Size(30, 30).Fit(ui.Contain).Shrink(0)
+			}
+			ui.Column(c).Gap(1).Children(func() {
+				ui.Text(c, "XDL").FontSize(17).FontWeight(700).LetterSpacing(-0.3)
+				ui.Text(c, "Media Archiver").FontSize(11).TextColor(t.TextMuted)
+			})
 		})
+
 		page := a.page
+		if page == pageProfile {
+			page = pageLibrary
+		}
 		if ui.Sidebar(c, &page, func() {
-			ui.SidebarSection(c, "Download", nil, func() {
+			ui.SidebarSection(c, "Workspace", nil, func() {
 				ui.SidebarItem(c, pageDownload, iconDownload, "New Download")
 				ui.SidebarItem(c, pageQueue, iconQueue, "Queue").Children(func() {
 					if n := queued + running; n > 0 {
-						ui.Badge(c, fmt.Sprint(n))
+						b := ui.Badge(c, fmt.Sprint(n))
+						if running > 0 {
+							b.Background(t.Accent.Alpha(0.18)).TextColor(t.Accent)
+						}
 					}
 				})
 				ui.SidebarItem(c, pageSubs, iconSchedule, "Subscriptions").Children(func() {
@@ -82,14 +98,15 @@ func (a *App) sidebar(c *ui.Context) {
 					}
 				})
 			})
-			ui.SidebarSection(c, "App", nil, func() {
+			ui.SidebarSection(c, "System", nil, func() {
 				ui.SidebarItem(c, pageSettings, iconSettings, "Settings")
 				ui.SidebarItem(c, pageLogs, iconLogs, "Logs")
 			})
-		}).Grow(1).Label("Pages").Changed() {
+		}).Grow(1).Background(ui.Transparent).Label("Pages").Changed() {
 			a.navigate(page)
 		}
-		a.sidebarStatus(c)
+
+		a.sidebarFooter(c)
 	})
 }
 
@@ -108,55 +125,88 @@ func (a *App) navigate(page string) {
 	}
 }
 
-func (a *App) sidebarStatus(c *ui.Context) {
+func (a *App) sidebarFooter(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c).Padding(12, 20, 18).Gap(6).Children(func() {
-		dot, label := t.Success, "Browser bridge on :"+port(a.srv.Addr())
-		if a.apiErr != "" {
-			dot, label = t.Danger, "Extension bridge unavailable"
-		}
-		ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Width(7).Height(7).Radius(4).Background(dot)
-			ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
-		}).Tooltip(a.apiErr)
-		for _, j := range a.jobs {
-			if j.State == engine.StateFetching || j.State == engine.StateDownloading {
-				ui.Text(c, j.Label()).FontSize(11.5).Bold().SingleLine()
-				if j.State == engine.StateDownloading {
-					ui.Progress(c, float64(j.Percent)/100).Label("Download progress")
+	ui.Column(c).Padding(10, 12, 14).Gap(8).Shrink(0).Children(func() {
+		// Active job compact card (click to jump back to Download view).
+		if active := a.activeJob(); active != nil {
+			jobCard := ui.Column(c.Key("sb-job")).Padding(10, 11).Gap(6).Radius(10).
+				Background(cardBg(t)).Border(1, subtleBorder(t)).
+				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Active job " + active.Label())
+			jobCard.Children(func() {
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Size(6, 6).Radius(3).Background(t.Accent).Shrink(0)
+					ui.Text(c, active.Label()).FontSize(11.5).FontWeight(600).Grow(1).SingleLine()
+					if active.State == engine.StateDownloading {
+						ui.Textf(c, "%d%%", active.Percent).FontSize(11).FontWeight(600).TextColor(t.Accent)
+					}
+				})
+				if active.State == engine.StateDownloading {
+					ui.Progress(c, float64(active.Percent)/100).Label("Download progress")
 				} else {
 					ui.Progress(c, -1).Label("Fetching")
 				}
-				ui.Text(c, j.Summary()).FontSize(11).TextColor(t.TextMuted).SingleLine()
-				break
+				ui.Text(c, active.Summary()).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
+			})
+			if jobCard.Clicked() {
+				a.showJob(*active)
 			}
 		}
-	})
-}
 
-// card is a titled panel.
-func card(c *ui.Context, title string, body func()) ui.Element {
-	t := c.Theme()
-	return ui.Column(c).Padding(16, 18).Gap(12).Radius(10).Background(t.Surface).Border(1, t.Border).Children(func() {
-		if title != "" {
-			ui.Text(c, title).FontSize(13).Bold()
-		}
-		body()
+		// Ambient update card (visible when update detected, downloading, verifying, or ready).
+		a.sidebarUpdateCard(c)
+
+		ui.Divider(c).Background(subtleBorder(t)).Margin(2, 0, 0, 0)
+
+		// Quiet footer bar: browser bridge indicator + clickable version/update check.
+		ui.Row(c).Gap(6).Padding(2, 4, 0, 4).AlignItems(ui.Center).Children(func() {
+			dot, label := t.Success, "Bridge :"+port(a.srv.Addr())
+			tip := "Local API & browser extension bridge listening on " + a.srv.Addr()
+			if a.apiErr != "" {
+				dot, label, tip = t.Danger, "Bridge offline", a.apiErr
+			}
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Grow(1).Tooltip(tip).Children(func() {
+				ui.Box(c).Size(7, 7).Radius(3.5).Background(dot).Shrink(0)
+				ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
+			})
+
+			checking := a.upd != nil && a.upd.Snapshot().Phase == updateChecking
+			verTip := "Check for updates"
+			if checking {
+				verTip = "Checking for updates…"
+			}
+			verBtn := ui.Row(c.Key("sb-ver")).Gap(4).Padding(3, 7).Radius(6).AlignItems(ui.Center).
+				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(verTip).Tooltip(verTip).Shrink(0)
+			if verBtn.Hovered() {
+				verBtn.Background(t.SurfaceHover)
+			}
+			verBtn.Children(func() {
+				if checking {
+					ui.Spinner(c).Size(10, 10)
+				} else {
+					ui.Icon(c, iconRefresh).FontSize(11).TextColor(t.TextMuted)
+				}
+				ui.Text(c, displayVer(version.Version)).FontSize(11).FontWeight(500).TextColor(t.TextMuted).SingleLine()
+			})
+			if verBtn.Clicked() {
+				a.checkForUpdates(true)
+			}
+		})
 	})
 }
 
 // pageHeader is a page's title row; actions go on its right.
 func pageHeader(c *ui.Context, title, subtitle string, actions func()) {
 	t := c.Theme()
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(22).Bold()
+	ui.Row(c).Gap(12).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
+		ui.Column(c).Grow(1).Basis(0).Gap(3).Children(func() {
+			ui.Text(c, title).FontSize(21).FontWeight(700).LetterSpacing(-0.3)
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(12).TextColor(t.TextMuted)
+				ui.Text(c, subtitle).FontSize(12.5).TextColor(t.TextMuted).SingleLine()
 			}
 		})
 		if actions != nil {
-			actions()
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(actions)
 		}
 	})
 }
@@ -185,9 +235,17 @@ var stateNames = map[engine.State]string{
 }
 
 func stateBadge(c *ui.Context, s engine.State) {
+	stateBadgeSelected(c, s, false)
+}
+
+func stateBadgeSelected(c *ui.Context, s engine.State, selected bool) {
 	t := c.Theme()
 	col := stateColor(t, s)
-	ui.Badge(c, stateNames[s]).Background(col.Alpha(0.15)).TextColor(col)
+	if selected {
+		dotPill(c, stateNames[s], t.AccentText, t.AccentText, t.AccentText.Alpha(0.22))
+		return
+	}
+	dotPill(c, stateNames[s], col, col, col.Alpha(0.14))
 }
 
 var sourceNames = map[string]string{
