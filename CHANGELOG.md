@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.4.0
+
+- **Redesigned desktop UI**: XDL now uses a dedicated obsidian dark and light
+  theme matching its app icon, with a framed sidebar carrying the app mark,
+  an active job mini-card, rounded tables, media filter chips on New Download,
+  readable selected rows, search filtering in Logs, and cleaner Settings tabs.
+- **Built-in update experience**: checking for updates and installing new
+  versions now live inside XDL instead of a separate popup window. When a new
+  signed release is found, a card appears in the sidebar and Settings, the
+  menu bar item updates, and the in-app update sheet displays formatted
+  release notes, live download speed with background downloading, Ed25519
+  verification progress, and active-job-aware restart prompts.
+- 桌面端界面全面优化：采用与 XDL 图标风格一致的深/浅双色主题，侧边栏新增品牌图标、当前任务小卡与更清晰的状态区；重构下载页筛选胶囊、圆角表格、日志实时搜索与设置页分段布局，并修复表格选中行对比度与裁剪问题。
+- 全新应用内更新体验：检查更新与安装新版本不再弹出独立的通用小窗，改为统一的应用内弹窗与侧边栏提示卡片。检测到签名新版本后会在侧边栏、设置页及菜单栏同步提醒，支持富文本更新日志、实时下载速度与后台继续下载、Ed25519 签名校验状态展示，以及下载任务进行时的安全重启提示。
+
 ## 2.3.3
 
 - **Renamed accounts are followed**: XDL now keeps an account's numeric ID,
