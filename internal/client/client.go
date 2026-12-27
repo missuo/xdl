@@ -220,6 +220,16 @@ func (c *Client) Subscribe(ctx context.Context, req server.SubscriptionRequest) 
 	return reply.Subscription, err
 }
 
+// SubscribeDownloaded subscribes to every account downloaded before that
+// has no subscription, and returns the new ones.
+func (c *Client) SubscribeDownloaded(ctx context.Context, interval string) ([]backend.Subscription, error) {
+	var reply struct {
+		Subscriptions []backend.Subscription `json:"subscriptions"`
+	}
+	err := c.do(ctx, http.MethodPost, "/api/v1/subscriptions/downloaded", server.SubscriptionRequest{Interval: interval}, &reply)
+	return reply.Subscriptions, err
+}
+
 // UpdateSubscription changes a subscription's interval or pauses it.
 func (c *Client) UpdateSubscription(ctx context.Context, id int64, req server.SubscriptionRequest) (backend.Subscription, error) {
 	var reply struct {

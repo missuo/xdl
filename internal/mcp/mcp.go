@@ -355,6 +355,30 @@ func init() {
 			return map[string]any{"subscription": sub}, nil
 		})
 
+	register("subscribe_downloaded", "Subscribe to every downloaded account",
+		"Subscribe to every account XDL has downloaded from that has no subscription yet, and return the new subscriptions. "+
+			"Existing ones, paused ones too, stay as they are. The first checks start at once.",
+		map[string]any{
+			"interval": str("How often: 6h, 12h, 1d (default), 1w … at least 15m."),
+		}, nil, false,
+		func(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+			var a struct {
+				Interval string `json:"interval"`
+			}
+			if err := json.Unmarshal(args, &a); err != nil {
+				return nil, err
+			}
+			d, err := schedule.ParseInterval(a.Interval)
+			if err != nil {
+				return nil, err
+			}
+			subs, err := s.Sched.SubscribeDownloaded(d)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"subscribed": len(subs), "subscriptions": subs}, nil
+		})
+
 	register("update_subscription", "Change a subscription", "Change a subscription's interval, or pause and resume it.",
 		map[string]any{
 			"id":       integer("The subscription id."),

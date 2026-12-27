@@ -94,12 +94,24 @@ func cmdSub(args []string) error {
 		fs := flag.NewFlagSet("sub add", flag.ContinueOnError)
 		timeline := fs.String("type", "media", "timeline: media, timeline, tweets, with_replies, likes, bookmarks")
 		every := fs.String("every", "", "how often: 6h, 12h, 1d (default), 1w")
+		downloaded := fs.Bool("downloaded", false, "every account downloaded before that has no subscription")
 		pos, err := parse(fs, args)
 		if err != nil {
 			return err
 		}
+		if *downloaded {
+			typed := false
+			fs.Visit(func(f *flag.Flag) { typed = typed || f.Name == "type" })
+			if len(pos) > 1 || typed {
+				return errors.New("usage: xdl sub add -downloaded [interval]")
+			}
+			if len(pos) == 1 && *every == "" {
+				*every = pos[0]
+			}
+			return subscribeDownloaded(ctx, c, local, *every)
+		}
 		if len(pos) == 0 {
-			return errors.New("usage: xdl sub add <user> [interval] [-type media]")
+			return errors.New("usage: xdl sub add <user> [interval] [-type media], or xdl sub add -downloaded [interval]")
 		}
 		if len(pos) > 1 && *every == "" {
 			*every = pos[1]
@@ -141,6 +153,35 @@ func cmdSub(args []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown sub command %q (ls, add, rm, pause, resume, run)", sub)
+}
+
+func subscribeDownloaded(ctx context.Context, c *client.Client, local func() error, every string) error {
+	d, err := schedule.ParseInterval(every)
+	if err != nil {
+		return err
+	}
+	var subs []backend.Subscription
+	if c != nil {
+		subs, err = c.SubscribeDownloaded(ctx, every)
+	} else if err = local(); err == nil {
+		subs, err = schedule.New(engine.New(settings.Open())).SubscribeDownloaded(d)
+	}
+	if err != nil {
+		return err
+	}
+	if len(subs) == 0 {
+		fmt.Println("Every downloaded account has a subscription already.")
+		return nil
+	}
+	for _, s := range subs {
+		fmt.Printf("%d\t%s\n", s.ID, engine.Job{Username: s.Username, TimelineType: s.TimelineType}.Label())
+	}
+	when := "Checking them now"
+	if c == nil {
+		when = "They are checked once XDL or `xdl serve` runs"
+	}
+	fmt.Printf("Added %s, every %s. %s.\n", plural(len(subs), "subscription"), schedule.Describe(int(d/time.Minute)), when)
+	return nil
 }
 
 func subAction(ctx context.Context, c *client.Client, local func() error, action string, id int64) error {

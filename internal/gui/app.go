@@ -91,11 +91,15 @@ type App struct {
 	settingsTab int
 
 	// Subscriptions page.
-	subs       []backend.Subscription
-	subsList   ui.ListState
-	subRow     int
-	subForm    subscriptionForm
-	confirmSub bool
+	subs     []backend.Subscription
+	subsList ui.ListState
+	subRow   int
+	subForm  subscriptionForm
+	// unsubscribed are the accounts downloaded before without a
+	// subscription.
+	unsubscribed         []backend.DownloadedAccount
+	confirmSubDownloaded bool
+	confirmSub           bool
 
 	// Dependencies (in Settings).
 	tools         map[string]toolInfo
@@ -355,7 +359,7 @@ func (a *App) apply(batch []engine.Event) {
 	if library {
 		go a.loadAccounts()
 	}
-	if subs {
+	if subs || library {
 		go a.loadSubscriptions()
 	}
 	a.updateTray()

@@ -136,6 +136,25 @@ func (s *Scheduler) Subscribe(username, timelineType string, interval time.Durat
 	return sub, nil
 }
 
+// SubscribeDownloaded subscribes to every account XDL downloaded from that
+// has no subscription yet, and returns the new ones; their first checks
+// start at once.
+func (s *Scheduler) SubscribeDownloaded(interval time.Duration) ([]backend.Subscription, error) {
+	if interval == 0 {
+		interval = DefaultInterval
+	}
+	if interval < MinInterval {
+		return nil, fmt.Errorf("the interval must be at least %s", MinInterval)
+	}
+	subs, err := backend.SubscribeDownloaded(int(interval / time.Minute))
+	if err != nil || len(subs) == 0 {
+		return nil, err
+	}
+	s.eng.NotifySubscriptionsChanged()
+	s.poke()
+	return subs, nil
+}
+
 // Update changes a subscription's interval (0 keeps it) and whether it runs.
 func (s *Scheduler) Update(id int64, interval time.Duration, enabled bool) (backend.Subscription, error) {
 	if interval != 0 && interval < MinInterval {

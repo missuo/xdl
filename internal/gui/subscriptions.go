@@ -2,6 +2,8 @@ package gui
 
 import (
 	"fmt"
+	"log"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -42,8 +44,12 @@ func (a *App) loadSubscriptions() {
 	if err != nil {
 		return
 	}
+	unsubscribed, err := backend.DownloadedUnsubscribed()
+	if err != nil {
+		log.Printf("subscriptions: %v", err)
+	}
 	a.win.Update(func() {
-		a.subs = subs
+		a.subs, a.unsubscribed = subs, unsubscribed
 		if a.subRow >= len(subs) {
 			a.subRow = -1
 		}
@@ -62,6 +68,28 @@ func (a *App) subscribe(handle, timeline string, every time.Duration) {
 		})
 		a.loadSubscriptions()
 	}()
+}
+
+func (a *App) subscribeDownloaded(every time.Duration) {
+	go func() {
+		subs, err := a.sched.SubscribeDownloaded(every)
+		a.win.Update(func() {
+			if err != nil {
+				a.toast(err.Error())
+				return
+			}
+			a.toast(fmt.Sprintf("Added %s — checking now, then every %s",
+				countOf(len(subs), "subscription"), schedule.Describe(int(every/time.Minute))))
+		})
+		a.loadSubscriptions()
+	}()
+}
+
+func countOf(n int, unit string) string {
+	if n != 1 {
+		unit += "s"
+	}
+	return formatInt(n) + " " + unit
 }
 
 func (a *App) updateSubscription(id int64, every time.Duration, enabled bool) {
@@ -91,7 +119,19 @@ func (a *App) subscriptionsPage(c *ui.Context) {
 		if pausedCount > 0 {
 			dotPill(c, fmt.Sprintf("%d paused", pausedCount), t.Warning, t.Warning, t.Warning.Alpha(0.13))
 		}
+		if len(a.unsubscribed) > 0 && ui.Button(c, "Subscribe All Downloaded…").
+			Tooltip("Subscribe to every account you downloaded before that has no subscription").Clicked() {
+			a.confirmSubDownloaded = true
+		}
 	})
+	every := intervalOf(a.subForm.interval)
+	if ui.AlertDialog(c, &a.confirmSubDownloaded,
+		"Add "+countOf(len(a.unsubscribed), "subscription")+"?",
+		fmt.Sprintf("XDL checks every account you downloaded before now, then %s, and downloads what is new. Accounts already subscribed, paused ones too, stay as they are.",
+			strings.ToLower(intervalLabel(int(every/time.Minute)))),
+		"Cancel", "Subscribe") == 1 {
+		a.subscribeDownloaded(every)
+	}
 
 	card(c, "", func() {
 		ui.Row(c).Gap(10).AlignItems(ui.End).Children(func() {

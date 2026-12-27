@@ -188,6 +188,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/library", s.library)
 	mux.HandleFunc("GET /api/v1/subscriptions", s.listSubscriptions)
 	mux.HandleFunc("POST /api/v1/subscriptions", s.createSubscription)
+	mux.HandleFunc("POST /api/v1/subscriptions/downloaded", s.subscribeDownloaded)
 	mux.HandleFunc("PATCH /api/v1/subscriptions/{id}", s.updateSubscription)
 	mux.HandleFunc("DELETE /api/v1/subscriptions/{id}", s.deleteSubscription)
 	mux.HandleFunc("POST /api/v1/subscriptions/{id}/run", s.runSubscription)
@@ -502,6 +503,30 @@ func (s *Server) createSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"subscription": sub})
+}
+
+// subscribeDownloaded subscribes to the accounts downloaded before; of the
+// request only the interval counts.
+func (s *Server) subscribeDownloaded(w http.ResponseWriter, r *http.Request) {
+	var req SubscriptionRequest
+	if err := decode(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	d, err := schedule.ParseInterval(req.Interval)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	subs, err := s.sched.SubscribeDownloaded(d)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if subs == nil {
+		subs = []backend.Subscription{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"subscriptions": subs})
 }
 
 func subscriptionID(w http.ResponseWriter, r *http.Request) (int64, bool) {

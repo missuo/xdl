@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/missuo/xdl/backend"
 	"github.com/missuo/xdl/internal/engine"
 	"github.com/missuo/xdl/internal/schedule"
 	"github.com/missuo/xdl/internal/settings"
@@ -109,5 +110,40 @@ func TestMCP(t *testing.T) {
 	}
 	if rec := call(h, "POST", "/mcp", "", "", host, `{"jsonrpc":"2.0","id":4,"method":"tools/list"}`); rec.Code != 401 {
 		t.Errorf("MCP without token: %d", rec.Code)
+	}
+}
+
+func TestSubscribeDownloaded(t *testing.T) {
+	backend.CloseDB()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("APPDATA", filepath.Join(home, "AppData"))
+	t.Cleanup(backend.CloseDB)
+	if !strings.HasPrefix(backend.GetDBPath(), home) {
+		t.Skip("the library is not under the test's home")
+	}
+	if err := backend.SaveAccountWithStatus("nasa", "NASA", "", 1, `{}`, "media", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.RecordDownloads([]backend.DownloadRecord{{Key: "photo:a", Username: "nasa"}}); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestServer(t, "127.0.0.1:0")
+	h := s.Handler()
+	post := func(token, body string) *httptest.ResponseRecorder {
+		return call(h, "POST", "/api/v1/subscriptions/downloaded", "", token, "127.0.0.1:47333", body)
+	}
+	if rec := post("", `{}`); rec.Code != 401 {
+		t.Errorf("without the token: %d", rec.Code)
+	}
+	if rec := post(s.Token(), `{"interval":"1m"}`); rec.Code != 400 {
+		t.Errorf("a too short interval: %d (%s)", rec.Code, rec.Body)
+	}
+	if rec := post(s.Token(), `{"interval":"12h"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"interval_minutes":720`) {
+		t.Errorf("subscribing: %d (%s)", rec.Code, rec.Body)
+	}
+	if rec := post(s.Token(), `{}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"subscriptions":[]`) {
+		t.Errorf("a second time: %d (%s)", rec.Code, rec.Body)
 	}
 }

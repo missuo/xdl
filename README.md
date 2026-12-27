@@ -121,7 +121,8 @@ Twitter-X-Media-Batch-Downloader any more.
   seconds without data, so long videos on slow lines finish
 - **Subscriptions** — XDL checks accounts on a schedule (hourly to weekly)
   and downloads what they post; a check missed while XDL was off runs when
-  it starts, a failed one again an hour later
+  it starts, a failed one again an hour later; one click subscribes to every
+  account downloaded before
 - **Follows renamed accounts** — an account that changes its handle keeps
   its subscription, library, history and files, moved to the new handle
 - **One queue** for everything: the app, the browser extension, the CLI,
@@ -196,6 +197,7 @@ xdl download nasa                  # fetch + download what is new
 xdl download nasa -type likes -out ~/Downloads/x
 xdl fetch nasa                     # library only
 xdl sub add nasa 1d                # check every day
+xdl sub add -downloaded            # …and every account downloaded before
 xdl sub ls | xdl jobs | xdl watch
 xdl history                        # the download history
 xdl config set concurrent_downloads 20
@@ -271,7 +273,7 @@ claude mcp add xdl -- xdl mcp
 `xdl mcp` serves MCP over stdio, through the running XDL when there is one.
 The API serves it over HTTP too, at `http://127.0.0.1:47333/mcp` with the
 bearer token. Tools: `download_account`, `get_job`, `list_jobs`,
-`cancel_job`, `search_library`, `subscribe`, `list_subscriptions`,
+`cancel_job`, `search_library`, `subscribe`, `subscribe_downloaded`, `list_subscriptions`,
 `update_subscription`, `unsubscribe`, `check_subscription_now`,
 `xdl_status`.
 
@@ -289,6 +291,7 @@ Support/XDL`) may call it; web pages may not.
 | `POST /api/v1/jobs/{id}/cancel`, `DELETE /api/v1/jobs/{id}`, `POST /api/v1/jobs/clear` | |
 | `GET /api/v1/events` | server-sent events (`?job=ID`, `?items=1`) |
 | `GET/POST /api/v1/subscriptions`, `PATCH/DELETE /api/v1/subscriptions/{id}`, `POST …/{id}/run` | `{"username", "timeline_type", "interval": "1d", "enabled"}` |
+| `POST /api/v1/subscriptions/downloaded` | `{"interval": "1d"}`: every downloaded account without a subscription |
 | `GET /api/v1/library` | |
 | `POST /mcp` | MCP (streamable HTTP) |
 
