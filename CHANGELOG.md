@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.0
+
+- **Subscribe to everything you downloaded**: Subscriptions → Subscribe All
+  Downloaded… (or `xdl sub add -downloaded [interval]`) subscribes to every
+  account XDL has downloaded from, daily by default. Existing subscriptions,
+  paused ones too, stay as they are, and authors whose posts only came from
+  likes or bookmarks are left out.
+- 一键订阅所有下载过的账号：订阅页新增「Subscribe All Downloaded…」（或 `xdl sub add -downloaded [间隔]`），默认每天检查一次。已有订阅（包括已暂停的）保持不变，仅因点赞或书签下载过的作者不会被订阅。
+
 ## 2.4.0
 
 - **Redesigned desktop UI**: XDL now uses a dedicated obsidian dark and light
