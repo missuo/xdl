@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Simpler update window**: the button that skips a version just says
+  "Skip"; the version is already shown at the top.
+
 ## 2.5.0
 
 - **Subscribe to everything you downloaded**: Subscriptions → Subscribe All

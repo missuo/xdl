@@ -515,7 +515,7 @@ func (a *App) updateModalFooter(c *ui.Context, snap updateSnapshot) {
 			}
 
 		case updateAvailable:
-			skip := ui.Button(c, "Skip "+displayVer(snap.Version)).TextColor(t.TextMuted)
+			skip := ui.Button(c, "Skip").TextColor(t.TextMuted)
 			if skip.Clicked() {
 				ver := a.upd.Skip()
 				a.updateSheetOpen = false
