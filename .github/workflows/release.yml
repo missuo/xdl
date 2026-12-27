@@ -9,6 +9,8 @@ name: Release
 #     arm64: .deb, tarball with install.sh)
 #   - the `xdl` CLI for macOS, Linux and Windows (amd64, arm64)
 #   - the Chrome extension
+#   - notes made of the version's CHANGELOG.md section (required), the
+#     commits since the last version and the downloads
 #   - the Docker image (ghcr.io, linux/amd64 + linux/arm64, each built on
 #     a runner of its architecture)
 # MyGo needs no cgo, so everything but the macOS app cross-compiles on Linux;
@@ -118,6 +120,10 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           sed -i "s/\"version\": *\"[^\"]*\"/\"version\": \"$VERSION\"/" mygo.json
+
+      # Before the long builds, as the release job needs it.
+      - name: Check that the changelog has this version
+        run: python3 .github/release-notes.py "$GITHUB_REF_NAME" > /dev/null
 
       - name: Test
         run: make test
@@ -248,6 +254,10 @@ jobs:
     needs: [macos, cross, docker-manifest]
     runs-on: ubuntu-latest
     steps:
+      # The whole history, for the notes' commits since the last version.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       # Only the release files: not the digests, nor buildx's build records.
       - uses: actions/download-artifact@v7
         with:
@@ -262,5 +272,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum * > SHA256SUMS.txt)
+          python3 .github/release-notes.py "$GITHUB_REF_NAME" dist > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --title "XDL $GITHUB_REF_NAME" --generate-notes
+            --title "XDL $GITHUB_REF_NAME" --notes-file notes.md
