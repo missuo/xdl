@@ -15,7 +15,6 @@ import sys
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "missuo/xdl")
 URL = f"https://github.com/{REPO}"
-CJK = re.compile(r"[\u3400-\u9fff]")
 
 DOWNLOADS = [
     ("macOS 13+ (Apple silicon and Intel)", "XDL-{v}-macos-universal.dmg"),
@@ -63,14 +62,7 @@ def main():
     dist = sys.argv[2] if len(sys.argv) > 2 else None
     version = tag.removeprefix("v")
     entries = changelog(version)
-    out = []
-
-    english = [e for e in entries if not CJK.search(e)]
-    chinese = [e for e in entries if CJK.search(e)]
-    if english:
-        out += ["## What's new", "", *english, ""]
-    if chinese:
-        out += ["## 更新内容", "", *chinese, ""]
+    out = ["## What's new", "", *entries, ""]
 
     # Before the tag exists (a trial run), describe HEAD.
     known = git("tag", "--list", tag) == tag
