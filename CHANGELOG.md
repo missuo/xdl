@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.5.1
 
+- **Checks spread over the day**: each subscription now has its own time
+  within its interval, so XDL no longer checks every account at the same
+  hour. Subscriptions you have move to their own time after their next check.
 - **Simpler update window**: the button that skips a version just says
   "Skip"; the version is already shown at the top.
 
