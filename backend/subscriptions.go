@@ -3,6 +3,7 @@ package backend
 import (
 	"database/sql"
 	"errors"
+	"math"
 	"time"
 )
 
@@ -138,13 +139,33 @@ func UpdateSubscription(id int64, intervalMins int, enabled bool) (Subscription,
 	}
 	next := s.NextRun
 	if s.LastRun != nil {
-		next = s.LastRun.Add(time.Duration(intervalMins) * time.Minute)
+		next = nextSlot(id, intervalMins, *s.LastRun)
 	}
 	if _, err := db.Exec(`UPDATE subscriptions SET interval_mins = ?, enabled = ?, next_run = ? WHERE id = ?`,
 		intervalMins, boolInt(enabled), next, id); err != nil {
 		return s, err
 	}
 	return GetSubscription(id)
+}
+
+// nextSlot is when a subscription checked at last is due again. Each has a
+// time of its own within the interval, so that accounts subscribed to
+// together, or checked together when XDL starts, spread out over the day
+// (or hour, or week) instead of all being due at once ever after.
+//
+// The slots follow the golden ratio, which spreads consecutive ids evenly
+// however many there are. The first slot after a check outside it comes
+// half an interval to one and a half later; from then on, one interval.
+func nextSlot(id int64, intervalMins int, last time.Time) time.Time {
+	every := int64(intervalMins) * 60
+	if every <= 0 {
+		return last
+	}
+	_, frac := math.Modf(float64(id) * (math.Phi - 1))
+	slot := int64(frac * float64(every))
+	earliest := last.Unix() + every/2
+	wait := ((slot-earliest)%every + every) % every
+	return time.Unix(earliest+wait, 0)
 }
 
 // MarkSubscriptionRun records that a check started as job jobID and when the
@@ -154,7 +175,7 @@ func MarkSubscriptionRun(id int64, jobID string, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	next := at.Add(time.Duration(sub.IntervalMins) * time.Minute)
+	next := nextSlot(id, sub.IntervalMins, at)
 	_, err = db.Exec(`UPDATE subscriptions SET last_run = ?, next_run = ?, last_job = ?, last_status = 'running',
 		last_message = '' WHERE id = ?`, at, next, jobID, id)
 	return err

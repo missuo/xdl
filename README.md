@@ -119,8 +119,8 @@ Twitter-X-Media-Batch-Downloader any more.
   where it stopped (HTTP Range) instead of starting over; files of 50 MB and
   more download in four segments at once; a transfer fails only after 60
   seconds without data, so long videos on slow lines finish
-- **Subscriptions** — XDL checks accounts on a schedule (hourly to weekly)
-  and downloads what they post; a check missed while XDL was off runs when
+- **Subscriptions** — XDL checks accounts on a schedule (hourly to weekly),
+  spread over the day, and downloads what they post; a check missed while XDL was off runs when
   it starts, a failed one again an hour later; one click subscribes to every
   account downloaded before
 - **Follows renamed accounts** — an account that changes its handle keeps
